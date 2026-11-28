@@ -1,0 +1,37 @@
+# Warehouse and archive namespaces in Polaris catalog 'estate'.
+# Stateful ingestion soft-deletes entities that disappear from the source.
+pipeline_name: seam-iceberg-estate
+source:
+  type: iceberg
+  config:
+    env: DEV
+    catalog:
+      estate:
+        type: rest
+        uri: http://polaris:8181/api/catalog
+        warehouse: estate
+        credential: "${POLARIS_CREDENTIAL}"
+        scope: PRINCIPAL_ROLE:ALL
+        # The catalog has no STS: don't ask Polaris for vended credentials.
+        header.X-Iceberg-Access-Delegation: ""
+        s3.endpoint: http://minio:9000
+        s3.access-key-id: "${MINIO_ROOT_USER}"
+        s3.secret-access-key: "${MINIO_ROOT_PASSWORD}"
+        s3.region: us-east-1
+    profiling: {enabled: false}
+    stateful_ingestion: {enabled: true, remove_stale_metadata: true}
+# Data classes are the catalog's to assign: tag each asset with a dc_* tag. The graph
+# mirrors the tags as CLASSIFIED_AS; OPA's dataclass policies govern the classes.
+transformers:
+  - type: pattern_add_dataset_tags
+    config:
+      tag_pattern:
+        rules:
+          ".*deal_pipeline.*": ["urn:li:tag:dc_mnpi"]
+          ".*client_contact.*": ["urn:li:tag:dc_client_pii"]
+          ".*position.*": ["urn:li:tag:dc_holdings"]
+          ".*(portfolio_performance|portfolio_risk|exposure|nav_daily|portfolio_overview).*": ["urn:li:tag:dc_performance"]
+          ".*(instrument|custodian|business_line|tenant|mandate|restricted_list|dim_portfolio|reference.portfolio).*": ["urn:li:tag:dc_reference"]
+sink:
+  type: datahub-rest
+  config: {server: http://datahub-gms:8080}

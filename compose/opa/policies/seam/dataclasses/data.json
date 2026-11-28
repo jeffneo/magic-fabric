@@ -1,0 +1,45 @@
+{
+  "classes": [
+    {
+      "id": "dc_mnpi",
+      "name": "Material non-public information",
+      "sensitivity": "restricted",
+      "description": "Private-side knowledge about issuers; must not cross the regulatory wall.",
+      "tenant_data": false,
+      "never_share": true
+    },
+    {
+      "id": "dc_client_pii",
+      "name": "Client personal data",
+      "sensitivity": "confidential",
+      "description": "Personal data about client contacts.",
+      "tenant_data": true,
+      "never_share": false
+    },
+    {
+      "id": "dc_holdings",
+      "name": "Portfolio holdings",
+      "sensitivity": "confidential",
+      "description": "What a client's portfolios hold.",
+      "tenant_data": true,
+      "never_share": false
+    },
+    {
+      "id": "dc_performance",
+      "name": "Performance and risk",
+      "sensitivity": "internal",
+      "description": "Returns, NAV, risk and exposure analytics.",
+      "tenant_data": true,
+      "never_share": false
+    },
+    {
+      "id": "dc_reference",
+      "name": "Reference data",
+      "sensitivity": "internal",
+      "description": "Instruments, custodians and organisational reference data.",
+      "tenant_data": false,
+      "never_share": false
+    }
+  ],
+  "_comment": "tenant_data: data about a client tenant, which leaves that tenant only on its contract terms. never_share: may not be shared as knowledge at all."
+}

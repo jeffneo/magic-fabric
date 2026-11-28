@@ -1,0 +1,66 @@
+version: 0.3.0.dev0
+name: compliance
+description: >-
+  Pre-trade compliance checks and the private-side deal pipeline that creates the
+  restricted list.
+ai_context:
+  instructions: >-
+    The deal pipeline is private-side MNPI. It exists to explain restrictions, not to
+    be shared with the public side.
+datasets:
+  - name: compliance_check
+    description: One row per rule evaluated against a live trade.
+    source: ops.compliance.compliance_check
+    primary_key: [check_id]
+    fields:
+      - {name: check_id, expression: {sql: check_id}, datatype: String}
+      - {name: trade_id, expression: {sql: trade_id}, datatype: String}
+      - {name: rule_code, expression: {sql: rule_code}, datatype: String, dimension: {}}
+      - {name: result, expression: {sql: result}, datatype: String, dimension: {}}
+      - {name: checked_at, expression: {sql: checked_at}, datatype: DateTimeTz, dimension: {is_time: true}}
+    metrics:
+      - name: breach_count
+        description: Number of checks that breached.
+        expression: {sql: "COUNT(CASE WHEN result = 'breach' THEN check_id END)"}
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [lakehouse.archive.compliance_checks]
+
+  - name: deal_pipeline
+    description: Private Credit lending opportunities. Material non-public information.
+    source: ops.deals.deal_pipeline
+    primary_key: [deal_id]
+    ai_context:
+      synonyms: [pipeline, origination, credit deals]
+    fields:
+      - {name: deal_id, expression: {sql: deal_id}, datatype: String}
+      - {name: borrower, expression: {sql: borrower}, datatype: String, dimension: {}}
+      - {name: stage, expression: {sql: stage}, datatype: String, dimension: {}}
+      - {name: facility_type, expression: {sql: facility_type}, datatype: String, dimension: {}}
+      - {name: amount, expression: {sql: amount}, datatype: Decimal}
+      - {name: currency, expression: {sql: currency}, datatype: String, dimension: {}}
+      - {name: expected_close, expression: {sql: expected_close}, datatype: Date, dimension: {is_time: true}}
+    metrics:
+      - name: pipeline_amount
+        description: Total facility amount in the pipeline.
+        expression: {sql: SUM(amount)}
+        datatype: Decimal
+
+  - name: compliance_breach_summary
+    description: Monthly checks, warnings and breaches per mandate.
+    source: lakehouse.warehouse.compliance_breach_summary
+    primary_key: [mandate_id, month]
+    fields:
+      - {name: mandate_id, expression: {sql: mandate_id}, datatype: String, dimension: {}}
+      - {name: month, expression: {sql: month}, datatype: Date, dimension: {is_time: true}}
+      - {name: checks, expression: {sql: checks}, datatype: Integer}
+      - {name: warnings, expression: {sql: warnings}, datatype: Integer}
+      - {name: breaches, expression: {sql: breaches}, datatype: Integer}
+
+metrics:
+  - name: breach_rate
+    description: Breaches as a share of all live compliance checks.
+    expression: {sql: AGG(compliance_check.breach_count) / COUNT(compliance_check.check_id)}
+    datatype: Float

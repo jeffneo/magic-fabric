@@ -1,0 +1,43 @@
+# Trino catalog 'virtual', read as svc_datahub with its own JWT (OPA: read-only).
+# View lineage is parsed from the view SQL; catalog_to_connector_details links
+# Trino datasets to the native Postgres / Iceberg ones as siblings.
+# Stateful ingestion soft-deletes entities that disappear from the source.
+pipeline_name: seam-trino-virtual
+source:
+  type: trino
+  config:
+    host_port: trino:8443   # required by the config model; the URI below wins
+    username: svc_datahub
+    sqlalchemy_uri: "trino://svc_datahub@trino:8443/virtual?access_token=${TRINO_JWT}"
+    database: virtual
+    env: DEV
+    options:
+      connect_args:
+        http_scheme: https
+    schema_pattern: {deny: ["information_schema", "system"]}
+    include_views: true
+    include_view_lineage: true
+    include_view_column_lineage: true
+    # The virtual catalog is an Iceberg connector holding views only: don't mint
+    # sibling Iceberg datasets for them.
+    ingest_lineage_to_connectors: false
+    catalog_to_connector_details:
+      lakehouse: {connector_platform: iceberg, env: DEV}
+      ops: {connector_platform: postgresql, connector_database: ops, env: DEV}
+    profiling: {enabled: false}
+    stateful_ingestion: {enabled: true, remove_stale_metadata: true}
+# Data classes are the catalog's to assign: tag each asset with a dc_* tag. The graph
+# mirrors the tags as CLASSIFIED_AS; OPA's dataclass policies govern the classes.
+transformers:
+  - type: pattern_add_dataset_tags
+    config:
+      tag_pattern:
+        rules:
+          ".*deal_pipeline.*": ["urn:li:tag:dc_mnpi"]
+          ".*client_contact.*": ["urn:li:tag:dc_client_pii"]
+          ".*position.*": ["urn:li:tag:dc_holdings"]
+          ".*(portfolio_performance|portfolio_risk|exposure|nav_daily|portfolio_overview).*": ["urn:li:tag:dc_performance"]
+          ".*(instrument|custodian|business_line|tenant|mandate|restricted_list|dim_portfolio|reference.portfolio).*": ["urn:li:tag:dc_reference"]
+sink:
+  type: datahub-rest
+  config: {server: http://datahub-gms:8080}

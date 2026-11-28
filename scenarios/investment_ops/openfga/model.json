@@ -1,0 +1,227 @@
+{
+  "schema_version": "1.1",
+  "type_definitions": [
+    {
+      "type": "user"
+    },
+    {
+      "type": "agent"
+    },
+    {
+      "type": "tenant"
+    },
+    {
+      "type": "host",
+      "relations": {
+        "member": {
+          "this": {}
+        },
+        "process": {
+          "this": {}
+        },
+        "user": {
+          "tupleToUserset": {
+            "tupleset": {
+              "relation": "process"
+            },
+            "computedUserset": {
+              "relation": "member"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "relations": {
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "tenant"
+              },
+              {
+                "type": "process"
+              }
+            ]
+          },
+          "process": {
+            "directly_related_user_types": [
+              {
+                "type": "process"
+              }
+            ]
+          },
+          "user": {
+            "directly_related_user_types": []
+          }
+        }
+      }
+    },
+    {
+      "type": "process",
+      "relations": {
+        "member": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              },
+              {
+                "type": "agent"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "business_line",
+      "relations": {
+        "member": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              },
+              {
+                "type": "agent"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "mandate",
+      "relations": {
+        "tenant": {
+          "this": {}
+        },
+        "business_line": {
+          "this": {}
+        },
+        "manager": {
+          "this": {}
+        },
+        "viewer": {
+          "union": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "manager"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "tupleset": {
+                    "relation": "business_line"
+                  },
+                  "computedUserset": {
+                    "relation": "member"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "relations": {
+          "tenant": {
+            "directly_related_user_types": [
+              {
+                "type": "tenant"
+              }
+            ]
+          },
+          "business_line": {
+            "directly_related_user_types": [
+              {
+                "type": "business_line"
+              }
+            ]
+          },
+          "manager": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "viewer": {
+            "directly_related_user_types": []
+          }
+        }
+      }
+    },
+    {
+      "type": "domain",
+      "relations": {
+        "steward": {
+          "this": {}
+        },
+        "participant": {
+          "this": {}
+        },
+        "worker": {
+          "tupleToUserset": {
+            "tupleset": {
+              "relation": "participant"
+            },
+            "computedUserset": {
+              "relation": "member"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "relations": {
+          "steward": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "participant": {
+            "directly_related_user_types": [
+              {
+                "type": "process"
+              }
+            ]
+          },
+          "worker": {
+            "directly_related_user_types": []
+          }
+        }
+      }
+    },
+    {
+      "type": "persona",
+      "relations": {
+        "member": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

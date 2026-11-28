@@ -1,0 +1,25 @@
+-- Runs once, on first start of an empty data volume, via 01-databases.sh, which
+-- passes the role passwords from .env as psql variables (never stored in git).
+-- ops     : transactional "hot" current state, with row-level security
+-- openfga : OpenFGA's own datastore
+-- polaris : Apache Polaris (Iceberg REST catalog) persistence
+-- None of these roles bypass RLS. `seam` is the superuser used only for seeding.
+
+CREATE DATABASE ops;
+CREATE DATABASE openfga;
+CREATE DATABASE polaris;
+
+-- Trino's ops catalog connects as this role. Per-caller enforcement happens in
+-- Trino (OPA plugin); at the source this role is scoped by security.principal_scope
+-- like any other principal and is not granted the private-side deals schema.
+CREATE ROLE trino_connector LOGIN PASSWORD :'trino_connector_password' NOBYPASSRLS;
+
+-- Direct-route tools connect as this role and SET LOCAL seam.principal (and
+-- seam.actor when an agent acts on behalf of a user) from a verified token.
+-- With nothing set, RLS shows no scoped rows.
+CREATE ROLE app_tool LOGIN PASSWORD :'app_tool_password' NOBYPASSRLS;
+
+-- DataHub ingestion: reads metadata. Holds no scope, so RLS shows it no scoped rows.
+CREATE ROLE datahub_reader LOGIN PASSWORD :'datahub_reader_password' NOBYPASSRLS;
+
+GRANT CONNECT ON DATABASE ops TO trino_connector, app_tool, datahub_reader;

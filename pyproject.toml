@@ -1,0 +1,63 @@
+[project]
+name = "seam-graph"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "confluent-kafka>=2.16.2",
+    "fastapi>=0.165.0",
+    "fastavro>=1.13.1",
+    "httpx>=0.28.1",
+    "jsonschema>=4.26.0",
+    "mcp>=2.3.0",
+    "neo4j>=6.4.1",
+    "opentelemetry-exporter-otlp>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
+    "psycopg[binary]>=3.3.9",
+    "pyiceberg[pyarrow,pyiceberg-core]>=0.12.0",
+    "pyjwt[crypto]>=2.15.1",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+demo = "demo.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = [
+    "src/connectors",
+    "src/graph",
+    "src/planner",
+    "src/authz",
+    "src/mcp_server",
+    "src/memory",
+    "src/analytics",
+    "src/identity",
+    "src/catalog",
+    "src/agent",
+    "src/seed",
+    "src/stackinit",
+    "src/demo",
+    "src/seamenv",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["stack: needs the docker compose stack running (skipped when it is down)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

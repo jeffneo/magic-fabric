@@ -1,0 +1,59 @@
+# CNCF Serverless Workflow 1.0. The agent platform's process definition: the graph
+# mirrors it as Workflow / Step / Control (STARTS_AT, NEXT, USES, GUARDS, EXECUTES).
+document:
+  dsl: 1.0.0
+  namespace: seam-graph
+  name: portfolio-review
+  version: 0.1.0
+  title: Portfolio review
+  summary: Holdings, exposure and performance for the portfolios in scope, checked against the restricted list before delivery.
+  metadata:
+    agent: a_portfolio_analyst
+    skill: portfolio_insight
+    controls:
+      - id: ctl_restricted_list
+        name: Restricted-list check
+        description: Holdings are checked against the restricted list before a report leaves the platform.
+        protects: [deliverReport]
+use:
+  functions:
+    plan_context:
+      call: http
+      with: {method: post, endpoint: http://mcp-server:8004/mcp}
+      metadata: {mcpServer: seam-graph, mcpTool: plan_context}
+    get_positions:
+      call: http
+      with: {method: post, endpoint: http://analytics-api:8000/mcp}
+      metadata: {mcpServer: seam-analytics, mcpTool: get_positions}
+    get_exposure:
+      call: http
+      with: {method: post, endpoint: http://analytics-api:8000/mcp}
+      metadata: {mcpServer: seam-analytics, mcpTool: get_exposure}
+    get_performance:
+      call: http
+      with: {method: post, endpoint: http://analytics-api:8000/mcp}
+      metadata: {mcpServer: seam-analytics, mcpTool: get_performance}
+    check_restricted_list:
+      call: http
+      with: {method: post, endpoint: http://analytics-api:8000/mcp}
+      metadata: {mcpServer: seam-analytics, mcpTool: check_restricted_list}
+do:
+  - planContext:
+      call: plan_context
+      with: {intent: '${ .intent }'}
+  - getPositions:
+      call: get_positions
+      with: {plan_id: '${ .plan.planId }'}
+  - getExposure:
+      call: get_exposure
+      with: {plan_id: '${ .plan.planId }'}
+  - getPerformance:
+      call: get_performance
+      with: {plan_id: '${ .plan.planId }'}
+  - restrictedListCheck:
+      call: check_restricted_list
+      with: {plan_id: '${ .plan.planId }'}
+      metadata: {controls: [ctl_restricted_list]}
+  - deliverReport:
+      set: {report: '${ . }'}
+      then: end

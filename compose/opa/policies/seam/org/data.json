@@ -1,0 +1,12 @@
+{
+  "business_lines": {
+    "bl_public": {
+      "name": "Public Markets",
+      "wall_side": "public"
+    },
+    "bl_private": {
+      "name": "Private Credit",
+      "wall_side": "private"
+    }
+  }
+}

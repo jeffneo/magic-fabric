@@ -1,0 +1,171 @@
+version: 0.3.0.dev0
+name: portfolio_management
+description: >-
+  Portfolios, their holdings and the precomputed analytics on them: NAV, returns,
+  risk and exposure.
+ai_context:
+  instructions: Use for questions about what a portfolio holds and how it performs.
+  synonyms: [investments, holdings, PM]
+datasets:
+  - name: portfolio
+    description: One row per portfolio with its latest NAV, YTD return and risk.
+    source: virtual.investment.portfolio_overview
+    primary_key: [portfolio_id]
+    ai_context:
+      synonyms: [fund, account, sleeve]
+    fields:
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String}
+      - {name: portfolio_name, expression: {sql: portfolio_name}, datatype: String, dimension: {}}
+      - {name: mandate_id, expression: {sql: mandate_id}, datatype: String, dimension: {}}
+      - {name: tenant_id, expression: {sql: tenant_id}, datatype: String, dimension: {}}
+      - {name: business_line_id, expression: {sql: business_line_id}, datatype: String, dimension: {}}
+      - {name: base_currency, expression: {sql: base_currency}, datatype: String, dimension: {}}
+      - {name: as_of_date, expression: {sql: as_of_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: nav, expression: {sql: nav}, datatype: Decimal}
+      - {name: return_ytd, expression: {sql: return_ytd}, datatype: Float}
+      - {name: active_return_ytd, expression: {sql: active_return_ytd}, datatype: Float}
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [lakehouse.warehouse.dim_portfolio, ops.reference.portfolio]
+
+  - name: position
+    description: Current holdings of each portfolio, valued in the portfolio's base currency.
+    source: virtual.investment.positions
+    primary_key: [portfolio_id, instrument_id]
+    ai_context:
+      synonyms: [holding, stake]
+    fields:
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String}
+      - {name: instrument_id, expression: {sql: instrument_id}, datatype: String}
+      - {name: asset_class, expression: {sql: asset_class}, datatype: String, dimension: {}}
+      - {name: issuer, expression: {sql: issuer}, datatype: String, dimension: {}}
+      - {name: currency, expression: {sql: currency}, datatype: String, dimension: {}}
+      - {name: quantity, expression: {sql: quantity}, datatype: Decimal}
+      - {name: market_value_base, expression: {sql: market_value_base}, datatype: Decimal}
+      - {name: as_of_date, expression: {sql: as_of_date}, datatype: Date, dimension: {is_time: true}}
+    metrics:
+      - name: market_value
+        description: Total market value of the holdings in base currency.
+        expression: {sql: SUM(market_value_base)}
+        datatype: Decimal
+      - name: position_count
+        description: Number of holdings.
+        expression: {sql: COUNT(instrument_id)}
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [lakehouse.warehouse.position_snapshot]
+
+  - name: instrument
+    description: Securities and loans that portfolios can hold.
+    source: ops.reference.instrument
+    primary_key: [instrument_id]
+    fields:
+      - {name: instrument_id, expression: {sql: instrument_id}, datatype: String}
+      - {name: ticker, expression: {sql: ticker}, datatype: String}
+      - {name: instrument_name, expression: {sql: name}, datatype: String}
+      - {name: asset_class, expression: {sql: asset_class}, datatype: String, dimension: {}}
+      - {name: issuer, expression: {sql: issuer}, datatype: String, dimension: {}}
+      - {name: country, expression: {sql: country}, datatype: String, dimension: {}}
+      - {name: sector, expression: {sql: sector}, datatype: String, dimension: {}}
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [lakehouse.warehouse.dim_instrument]
+
+  - name: portfolio_performance
+    description: Portfolio and benchmark returns over standard periods.
+    source: lakehouse.warehouse.portfolio_performance
+    primary_key: [portfolio_id, as_of_date, period]
+    ai_context:
+      synonyms: [performance, returns, active return]
+    fields:
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String}
+      - {name: as_of_date, expression: {sql: as_of_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: period, expression: {sql: period}, datatype: String, dimension: {}}
+      - {name: portfolio_return, expression: {sql: portfolio_return}, datatype: Float}
+      - {name: benchmark_return, expression: {sql: benchmark_return}, datatype: Float}
+      - {name: active_return, expression: {sql: active_return}, datatype: Float}
+    metrics:
+      - name: average_active_return
+        description: Mean active return against the benchmark.
+        expression: {sql: AVG(active_return)}
+        datatype: Float
+
+  - name: portfolio_risk
+    description: Volatility, one-day 95% value at risk and drawdown, month-end.
+    source: lakehouse.warehouse.portfolio_risk
+    primary_key: [portfolio_id, as_of_date]
+    fields:
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String}
+      - {name: as_of_date, expression: {sql: as_of_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: volatility_ann, expression: {sql: volatility_ann}, datatype: Float}
+      - {name: var_95_1d, expression: {sql: var_95_1d}, datatype: Decimal}
+      - {name: max_drawdown, expression: {sql: max_drawdown}, datatype: Float}
+    metrics:
+      - name: value_at_risk
+        description: Sum of one-day 95% value at risk.
+        expression: {sql: SUM(var_95_1d)}
+        datatype: Decimal
+
+  - name: exposure
+    description: Portfolio weights by asset class, country and currency.
+    source: lakehouse.warehouse.exposure
+    primary_key: [portfolio_id, as_of_date, dimension, bucket]
+    fields:
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String}
+      - {name: as_of_date, expression: {sql: as_of_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: exposure_dimension, expression: {sql: dimension}, datatype: String, dimension: {}}
+      - {name: bucket, expression: {sql: bucket}, datatype: String, dimension: {}}
+      - {name: weight, expression: {sql: weight}, datatype: Float}
+
+  - name: nav_history
+    description: Daily NAV and return for the last year.
+    source: lakehouse.warehouse.nav_daily
+    primary_key: [portfolio_id, as_of_date]
+    ai_context:
+      synonyms: [NAV, net asset value, daily return]
+    fields:
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String}
+      - {name: as_of_date, expression: {sql: as_of_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: nav, expression: {sql: nav}, datatype: Decimal}
+      - {name: daily_return, expression: {sql: daily_return}, datatype: Float}
+
+  - name: restricted_security
+    description: >-
+      Securities the public side may not trade, and why. Reference data portfolio
+      managers check before trading and before a report leaves the platform.
+    source: ops.compliance.restricted_list
+    primary_key: [instrument_id, restricted_for]
+    fields:
+      - {name: instrument_id, expression: {sql: instrument_id}, datatype: String}
+      - {name: issuer, expression: {sql: issuer}, datatype: String, dimension: {}}
+      - {name: restricted_for, expression: {sql: restricted_for}, datatype: String, dimension: {}}
+      - {name: added_date, expression: {sql: added_date}, datatype: Date, dimension: {is_time: true}}
+
+relationships:
+  - {name: position_portfolio, from: position, to: portfolio, from_columns: [portfolio_id], to_columns: [portfolio_id]}
+  - {name: position_instrument, from: position, to: instrument, from_columns: [instrument_id], to_columns: [instrument_id]}
+  - {name: performance_portfolio, from: portfolio_performance, to: portfolio, from_columns: [portfolio_id], to_columns: [portfolio_id]}
+  - {name: risk_portfolio, from: portfolio_risk, to: portfolio, from_columns: [portfolio_id], to_columns: [portfolio_id]}
+  - {name: exposure_portfolio, from: exposure, to: portfolio, from_columns: [portfolio_id], to_columns: [portfolio_id]}
+  - {name: nav_history_portfolio, from: nav_history, to: portfolio, from_columns: [portfolio_id], to_columns: [portfolio_id]}
+
+metrics:
+  - name: assets_under_management
+    description: Total NAV across portfolios.
+    expression: {sql: SUM(portfolio.nav)}
+    datatype: Decimal
+  - name: invested_value
+    description: Market value of all holdings, from the position measure.
+    expression: {sql: AGG(position.market_value)}
+    datatype: Decimal
+  - name: equity_share_of_holdings
+    description: Share of holdings' market value held in equities.
+    expression:
+      sql: >-
+        SUM(CASE WHEN position.asset_class = 'equity' THEN position.market_value_base END)
+        / SUM(position.market_value_base)
+    datatype: Float

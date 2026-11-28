@@ -1,0 +1,101 @@
+version: 0.3.0.dev0
+name: trading_operations
+description: Trades from execution to settlement, and the custodians that settle them.
+ai_context:
+  instructions: Use for trade activity, settlement status and custodian performance.
+datasets:
+  - name: trade
+    description: >-
+      Every trade, current and archived: recent trades from ops blended with the
+      Iceberg archive at the hot/cold boundary.
+    source: virtual.investment.trade_history
+    primary_key: [trade_id]
+    ai_context:
+      synonyms: [execution, transaction, deal ticket]
+    fields:
+      - {name: trade_id, expression: {sql: trade_id}, datatype: String}
+      - {name: portfolio_id, expression: {sql: portfolio_id}, datatype: String, dimension: {}}
+      - {name: instrument_id, expression: {sql: instrument_id}, datatype: String, dimension: {}}
+      - {name: side, expression: {sql: side}, datatype: String, dimension: {}}
+      - {name: quantity, expression: {sql: quantity}, datatype: Decimal}
+      - {name: price, expression: {sql: price}, datatype: Decimal}
+      - {name: currency, expression: {sql: currency}, datatype: String, dimension: {}}
+      - {name: trade_date, expression: {sql: trade_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: settle_date, expression: {sql: settle_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: status, expression: {sql: status}, datatype: String, dimension: {}}
+      - {name: counterparty, expression: {sql: counterparty}, datatype: String, dimension: {}}
+      - {name: tier, expression: {sql: tier}, datatype: String, dimension: {}}
+    metrics:
+      - name: trade_count
+        description: Number of trades.
+        expression: {sql: COUNT(trade_id)}
+        datatype: Integer
+      - name: traded_notional
+        description: Quantity times price, in trade currency.
+        expression: {sql: SUM(quantity * price)}
+        datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [ops.trading.trade, lakehouse.archive.trades]
+
+  - name: settlement
+    description: Settlement of live trades, with the custodian's fail rate that month.
+    source: virtual.investment.settlement_monitor
+    primary_key: [settlement_id]
+    fields:
+      - {name: settlement_id, expression: {sql: settlement_id}, datatype: String}
+      - {name: trade_id, expression: {sql: trade_id}, datatype: String}
+      - {name: custodian_id, expression: {sql: custodian_id}, datatype: String, dimension: {}}
+      - {name: expected_date, expression: {sql: expected_date}, datatype: Date, dimension: {is_time: true}}
+      - {name: actual_date, expression: {sql: actual_date}, datatype: Date}
+      - {name: status, expression: {sql: status}, datatype: String, dimension: {}}
+      - {name: fail_reason, expression: {sql: fail_reason}, datatype: String, dimension: {}}
+    metrics:
+      - name: settlement_count
+        description: Number of settlements.
+        expression: {sql: COUNT(settlement_id)}
+        datatype: Integer
+      - name: failed_settlements
+        description: Number of failed settlements.
+        expression: {sql: "COUNT(CASE WHEN status = 'failed' THEN settlement_id END)"}
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [ops.custody.settlement]
+
+  - name: custodian
+    description: Custodians that hold assets and settle trades.
+    source: ops.reference.custodian
+    primary_key: [custodian_id]
+    fields:
+      - {name: custodian_id, expression: {sql: custodian_id}, datatype: String}
+      - {name: custodian_name, expression: {sql: name}, datatype: String, dimension: {}}
+      - {name: country, expression: {sql: country}, datatype: String, dimension: {}}
+    nonportable_extensions:
+      - vendor_name: seam_graph
+        data:
+          alternate_sources: [lakehouse.warehouse.dim_custodian]
+
+  - name: settlement_fail_rate
+    description: Monthly settlement fail rate per custodian.
+    source: lakehouse.warehouse.settlement_fail_rate
+    primary_key: [custodian_id, month]
+    fields:
+      - {name: custodian_id, expression: {sql: custodian_id}, datatype: String}
+      - {name: month, expression: {sql: month}, datatype: Date, dimension: {is_time: true}}
+      - {name: settled_or_failed, expression: {sql: settled_or_failed}, datatype: Integer}
+      - {name: fails, expression: {sql: fails}, datatype: Integer}
+      - {name: fail_rate, expression: {sql: fail_rate}, datatype: Float}
+
+relationships:
+  - {name: settlement_trade, from: settlement, to: trade, from_columns: [trade_id], to_columns: [trade_id]}
+  - {name: settlement_custodian, from: settlement, to: custodian, from_columns: [custodian_id], to_columns: [custodian_id]}
+  - {name: fail_rate_custodian, from: settlement_fail_rate, to: custodian, from_columns: [custodian_id], to_columns: [custodian_id]}
+
+metrics:
+  - name: settlement_fail_ratio
+    description: Failed settlements as a share of all settlements.
+    expression: {sql: AGG(settlement.failed_settlements) / AGG(settlement.settlement_count)}
+    datatype: Float

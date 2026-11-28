@@ -1,0 +1,35 @@
+# Optional agent gateways. Each proxies MCP (and A2A where supported) traffic.
+#   docker compose --profile agentgateway up -d
+#   docker compose --profile agent-router up -d
+# Both run on demand only; the demo picks none, one or the other per run.
+# Upstream: mcp-server:8004/mcp (the planner's MCP tools).
+
+services:
+  agentgateway:
+    profiles: [agentgateway]
+    image: cr.agentgateway.dev/agentgateway:v1.7.0
+    restart: unless-stopped
+    command: ["-f", "/config.yaml"]
+    environment:
+      SESSION_KEY: ${AGENTGATEWAY_SESSION_KEY:?set it in .env (cp .env.example .env)}
+    volumes:
+      - ./agentgateway.yaml:/config.yaml:ro
+    ports:
+      - "4000:4000" # MCP (streamable HTTP at /mcp) and the UI at /ui
+      - "4001:4001" # A2A
+
+  # Agent Router (the renamed Envoy AI Gateway; standalone `aigw` CLI image).
+  # MCP only: it documents no A2A support. aigw insists on an LLM backend key,
+  # which nothing here uses.
+  agent-router:
+    profiles: [agent-router]
+    image: envoyproxy/ai-gateway-cli:v1.3.0
+    restart: unless-stopped
+    command: ["run", "/etc/aigw/config.yaml"]
+    environment:
+      OPENAI_API_KEY: unused
+    volumes:
+      - ./agent-router.yaml:/etc/aigw/config.yaml:ro
+    ports:
+      - "1975:1975" # MCP at /mcp
+      - "1064:1064" # admin: /health, /metrics

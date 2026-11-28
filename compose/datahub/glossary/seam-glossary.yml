@@ -1,0 +1,261 @@
+version: '1'
+source: SeamGraph
+owners:
+  users:
+  - datahub
+nodes:
+- name: compliance
+  description: Pre-trade compliance checks, the restricted list, and the private-side
+    deal pipeline that creates it.
+  terms:
+  - name: compliance_check
+    description: One row per rule evaluated against a live trade.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:compliance/compliance_check
+      source: ops.compliance.compliance_check
+  - name: compliance_check.breach_count
+    description: Number of checks that breached.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:compliance/compliance_check.breach_count
+      expression: COUNT(CASE WHEN result = 'breach' THEN check_id END)
+  - name: restricted_security
+    description: Securities the public side may not trade, and why.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:compliance/restricted_security
+      source: ops.compliance.restricted_list
+  - name: deal_pipeline
+    description: Private Credit lending opportunities. Material non-public information.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:compliance/deal_pipeline
+      source: ops.deals.deal_pipeline
+  - name: deal_pipeline.pipeline_amount
+    description: Total facility amount in the pipeline.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:compliance/deal_pipeline.pipeline_amount
+      expression: SUM(amount)
+  - name: compliance_breach_summary
+    description: Monthly checks, warnings and breaches per mandate.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:compliance/compliance_breach_summary
+      source: lakehouse.warehouse.compliance_breach_summary
+  - name: breach_rate
+    description: Breaches as a share of all live compliance checks.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:compliance/breach_rate
+      expression: AGG(compliance_check.breach_count) / COUNT(compliance_check.check_id)
+- name: portfolio_management
+  description: 'Portfolios, their holdings and the precomputed analytics on them:
+    NAV, returns, risk and exposure.'
+  terms:
+  - name: portfolio
+    description: One row per portfolio with its latest NAV, YTD return and risk.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/portfolio
+      source: virtual.investment.portfolio_overview
+  - name: position
+    description: Current holdings of each portfolio, valued in the portfolio's base
+      currency.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/position
+      source: virtual.investment.positions
+  - name: position.market_value
+    description: Total market value of the holdings in base currency.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/position.market_value
+      expression: SUM(market_value_base)
+  - name: position.position_count
+    description: Number of holdings.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/position.position_count
+      expression: COUNT(instrument_id)
+  - name: instrument
+    description: Securities and loans that portfolios can hold.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/instrument
+      source: ops.reference.instrument
+  - name: portfolio_performance
+    description: Portfolio and benchmark returns over standard periods.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/portfolio_performance
+      source: lakehouse.warehouse.portfolio_performance
+  - name: portfolio_performance.average_active_return
+    description: Mean active return against the benchmark.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/portfolio_performance.average_active_return
+      expression: AVG(active_return)
+  - name: portfolio_risk
+    description: Volatility, one-day 95% value at risk and drawdown, month-end.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/portfolio_risk
+      source: lakehouse.warehouse.portfolio_risk
+  - name: portfolio_risk.value_at_risk
+    description: Sum of one-day 95% value at risk.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/portfolio_risk.value_at_risk
+      expression: SUM(var_95_1d)
+  - name: exposure
+    description: Portfolio weights by asset class, country and currency.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/exposure
+      source: lakehouse.warehouse.exposure
+  - name: nav_history
+    description: Daily NAV and return for the last year.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:portfolio_management/nav_history
+      source: lakehouse.warehouse.nav_daily
+  - name: assets_under_management
+    description: Total NAV across portfolios.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/assets_under_management
+      expression: SUM(portfolio.nav)
+  - name: invested_value
+    description: Market value of all holdings, from the position measure.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/invested_value
+      expression: AGG(position.market_value)
+  - name: equity_share_of_holdings
+    description: Share of holdings' market value held in equities.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:portfolio_management/equity_share_of_holdings
+      expression: SUM(CASE WHEN position.asset_class = 'equity' THEN position.market_value_base
+        END) / SUM(position.market_value_base)
+- name: trading_operations
+  description: Trades from execution to settlement, and the custodians that settle
+    them.
+  terms:
+  - name: trade
+    description: 'Every trade, current and archived: recent trades from ops blended
+      with the Iceberg archive at the hot/cold boundary.'
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:trading_operations/trade
+      source: virtual.investment.trade_history
+  - name: trade.trade_count
+    description: Number of trades.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:trading_operations/trade.trade_count
+      expression: COUNT(trade_id)
+  - name: trade.traded_notional
+    description: Quantity times price, in trade currency.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:trading_operations/trade.traded_notional
+      expression: SUM(quantity * price)
+  - name: settlement
+    description: Settlement of live trades, with the custodian's fail rate that month.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:trading_operations/settlement
+      source: virtual.investment.settlement_monitor
+  - name: settlement.settlement_count
+    description: Number of settlements.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:trading_operations/settlement.settlement_count
+      expression: COUNT(settlement_id)
+  - name: settlement.failed_settlements
+    description: Number of failed settlements.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:trading_operations/settlement.failed_settlements
+      expression: COUNT(CASE WHEN status = 'failed' THEN settlement_id END)
+  - name: custodian
+    description: Custodians that hold assets and settle trades.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:trading_operations/custodian
+      source: ops.reference.custodian
+  - name: settlement_fail_rate
+    description: Monthly settlement fail rate per custodian.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: concept
+      ossie_uid: ossie:trading_operations/settlement_fail_rate
+      source: lakehouse.warehouse.settlement_fail_rate
+  - name: settlement_fail_ratio
+    description: Failed settlements as a share of all settlements.
+    term_source: INTERNAL
+    source_ref: Apache Ossie
+    custom_properties:
+      kind: metric
+      ossie_uid: ossie:trading_operations/settlement_fail_ratio
+      expression: AGG(settlement.failed_settlements) / AGG(settlement.settlement_count)

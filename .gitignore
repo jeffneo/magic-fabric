@@ -1,0 +1,30 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/traces/*
+!data/traces/.gitkeep
+data/lake/*
+!data/lake/.gitkeep
+data/certs/*
+data/identity/
+data/skills/
+
+# Local secrets and generated keys (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+.claude/settings.local.json
+
+# OS, editor and build noise
+.DS_Store
+.idea/
+.vscode/
+*.egg-info/
+dist/
+build/

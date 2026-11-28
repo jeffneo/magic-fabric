@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+# agentgateway (v1.7) in front of the MCP server and the A2A agents. Every MCP tool
+# call is put to the AuthZEN adapter with the caller's bearer token; the adapter verifies
+# the token (an invalid one is denied) and OpenFGA decides. The token also passes
+# through to the MCP server, which verifies it again for planning.
+# Upstreams: the MCP server (planner tools) and the stub agents' A2A endpoint.
+# The MCP session-encryption key comes from SESSION_KEY (set from .env in compose).
+gateways:
+  mcp: {port: 4000}
+  a2a: {port: 4001}
+ui: {gateways: mcp}
+mcp:
+  gateways: mcp
+  policies:
+    # Every tool call is put to the AuthZEN adapter. The subject is the bearer of the
+    # request ({"type": "token"}): the adapter reads the delegation chain from the
+    # forwarded token, so the gateway never rebuilds it.
+    extAuthz:
+      conditional:
+        - condition: has(mcp.tool)
+          host: authzen:8001
+          includeRequestHeaders: [authorization]
+          protocol:
+            http:
+              path: '"/access/v1/evaluation"'
+              addRequestHeaders:
+                content-type: '"application/json"'
+                :method: '"POST"'
+              body: |
+                {"subject": {"type": "token", "id": "bearer"},
+                 "action": {"name": "call"},
+                 "resource": {"type": "tool", "id": mcp.tool.name,
+                              "properties": {"server": "seam-graph"}}}
+              metadata:
+                decision: json(response.body).decision
+                reason: json(response.body).context.reason
+    authorization:
+      rules:
+        - require: '!has(mcp.tool) || extauthz.decision == true'
+  targets:
+    - name: seam-graph
+      mcp: {host: http://mcp-server:8004/mcp}
+routes:
+  - name: a2a-agents
+    gateways: a2a
+    policies: {a2a: {}}
+    backends:
+      - host: agents:9100

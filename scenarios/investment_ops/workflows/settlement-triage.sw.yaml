@@ -1,0 +1,54 @@
+# CNCF Serverless Workflow 1.0. Two deliberate flaws for process verification to find:
+# a retry loop (waitForCustodian -> getSettlements), and an "urgent" branch that
+# reaches notifyCustodian without passing the four-eyes control.
+document:
+  dsl: 1.0.0
+  namespace: seam-graph
+  name: settlement-triage
+  version: 0.1.0
+  title: Settlement triage
+  summary: Find failed settlements, escalate with four-eyes review, and notify the custodian.
+  metadata:
+    agent: a_settlement_ops
+    skill: settlement_monitoring
+    controls:
+      - id: ctl_four_eyes
+        name: Four-eyes review
+        description: A second person approves before a custodian is notified of a fail.
+        protects: [notifyCustodian]
+use:
+  functions:
+    plan_context:
+      call: http
+      with: {method: post, endpoint: http://mcp-server:8004/mcp}
+      metadata: {mcpServer: seam-graph, mcpTool: plan_context}
+    get_settlements:
+      call: http
+      with: {method: post, endpoint: http://analytics-api:8000/mcp}
+      metadata: {mcpServer: seam-analytics, mcpTool: get_settlements}
+do:
+  - planContext:
+      call: plan_context
+      with: {intent: '${ .intent }'}
+  - getSettlements:
+      call: get_settlements
+      with: {plan_id: '${ .plan.planId }'}
+  - route:
+      switch:
+        - urgent: {when: '${ .severity == "urgent" }', then: notifyCustodian}
+        - failed: {when: '${ .failures > 0 }', then: escalate}
+        - pending: {when: '${ .pending > 0 }', then: waitForCustodian}
+        - default: {then: closeOut}
+  - escalate:
+      set: {approval: required}
+      metadata: {controls: [ctl_four_eyes]}
+      then: notifyCustodian
+  - waitForCustodian:
+      wait: {hours: 4}
+      then: getSettlements
+  - notifyCustodian:
+      set: {notified: true}
+      then: end
+  - closeOut:
+      set: {closed: true}
+      then: end

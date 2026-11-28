@@ -1,0 +1,354 @@
+# Seam graph prototype: the estate around the graph (everything except Neo4j).
+# Run from the repo root:  docker compose up -d --build --wait
+# Optional profiles (see the included files): datahub, agentgateway, agent-router.
+# Paths below are relative to this file (compose/).
+
+x-python-service: &python-service
+  build:
+    context: ..
+    dockerfile: compose/python/Dockerfile
+  image: seam-graph/python:dev
+  restart: unless-stopped
+  environment: &python-env
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set it in .env (cp .env.example .env)}
+
+x-minio-env: &minio-env
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in .env (cp .env.example .env)}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in .env (cp .env.example .env)}
+
+x-polaris-env: &polaris-env
+  POLARIS_PERSISTENCE_TYPE: relational-jdbc
+  POLARIS_PERSISTENCE_RELATIONAL_JDBC_DATABASE_TYPE: postgresql
+  QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris
+  QUARKUS_DATASOURCE_USERNAME: ${POSTGRES_USER:?set it in .env (cp .env.example .env)}
+  QUARKUS_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env (cp .env.example .env)}
+
+# Credentials come from .env at the repo root (copy .env.example). Compose stops with
+# a message if one is missing.
+x-polaris-credential: &polaris-credential "${POLARIS_CLIENT_ID:?set it in .env}:${POLARIS_CLIENT_SECRET:?set it in .env}"
+
+services:
+  # --- Hot store: Postgres with row-level security -----------------------------
+  postgres:
+    image: postgres:17.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set it in .env (cp .env.example .env)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env (cp .env.example .env)}
+      POSTGRES_DB: seam
+      # Role passwords for 01-databases.sh (first start of an empty volume only).
+      TRINO_CONNECTOR_PASSWORD: ${TRINO_CONNECTOR_PASSWORD:?set it in .env (cp .env.example .env)}
+      APP_TOOL_PASSWORD: ${APP_TOOL_PASSWORD:?set it in .env (cp .env.example .env)}
+      DATAHUB_READER_PASSWORD: ${DATAHUB_READER_PASSWORD:?set it in .env (cp .env.example .env)}
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d ops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # --- Warehouse and archive: Iceberg on MinIO, Polaris REST catalog ---------------
+  # MinIO no longer publishes images; pgsty/silo is the community fork (same S3 API).
+  minio:
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment: *minio-env
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # console
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio-setup:
+    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
+    entrypoint: ["/bin/sh", "-c"]
+    environment: *minio-env
+    command:
+      - mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/warehouse
+    depends_on:
+      minio: { condition: service_healthy }
+
+  polaris-bootstrap:
+    image: apache/polaris-admin-tool:1.9.0
+    environment: *polaris-env
+    command: ["bootstrap", "--realm=POLARIS", "--credential=POLARIS,${POLARIS_CLIENT_ID:?set it in .env},${POLARIS_CLIENT_SECRET:?set it in .env}"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  polaris:
+    image: apache/polaris:1.9.0
+    restart: unless-stopped
+    environment:
+      <<: *polaris-env
+      POLARIS_REALM_CONTEXT_REALMS: POLARIS
+      QUARKUS_OTEL_SDK_DISABLED: "true"
+      JAVA_OPTS_APPEND: -Xmx768m
+      polaris.readiness.ignore-severe-issues: "true" # dev: default token keys
+      # Polaris writes table metadata to MinIO with its own credentials (no STS).
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set it in .env (cp .env.example .env)}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set it in .env (cp .env.example .env)}
+    ports: ["8182:8181"] # Iceberg REST + management API (8181 on the host is OPA)
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "-s", "http://localhost:8182/q/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    depends_on:
+      polaris-bootstrap: { condition: service_completed_successfully }
+      minio-setup: { condition: service_completed_successfully }
+
+  polaris-init:
+    <<: *python-service
+    restart: "no"
+    command: ["python", "-m", "stackinit.polaris"]
+    environment:
+      POLARIS_URL: http://polaris:8181
+      POLARIS_CREDENTIAL: *polaris-credential
+    depends_on:
+      polaris: { condition: service_healthy }
+
+  # --- Query engine and virtualization layer: Trino + OPA plugin ---------------
+  trino-certs:
+    <<: *python-service
+    restart: "no"
+    command: ["python", "-m", "stackinit.devcerts", "/certs"]
+    volumes:
+      - ../data/certs:/certs
+
+  trino:
+    image: trinodb/trino:476
+    restart: unless-stopped
+    environment:
+      <<: *minio-env
+      POLARIS_CREDENTIAL: *polaris-credential
+      TRINO_CONNECTOR_PASSWORD: ${TRINO_CONNECTOR_PASSWORD:?set it in .env (cp .env.example .env)}
+      TRINO_SHARED_SECRET: ${TRINO_SHARED_SECRET:?set it in .env (cp .env.example .env)}
+    ports:
+      - "8443:8443" # HTTPS, JWT-authenticated (clients use this)
+      - "8088:8080" # HTTP, /v1/info only once authentication is on
+    volumes:
+      - ./trino/etc/config.properties:/etc/trino/config.properties:ro
+      - ./trino/etc/jvm.config:/etc/trino/jvm.config:ro
+      - ./trino/etc/access-control.properties:/etc/trino/access-control.properties:ro
+      - ./trino/catalog:/etc/trino/catalog:ro
+      - ../data/certs:/etc/trino/tls:ro
+    depends_on:
+      trino-certs: { condition: service_completed_successfully }
+      polaris-init: { condition: service_completed_successfully }
+      identity: { condition: service_healthy }
+      opa: { condition: service_started }
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/usr/lib/trino/bin/health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # --- The seam graph -----------------------------------------------------------
+  neo4j:
+    image: neo4j:2026.10.2-enterprise
+    restart: unless-stopped
+    environment:
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: "yes"
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set it in .env (cp .env.example .env)}
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512m
+    ports:
+      - "7474:7474" # Browser / HTTP
+      - "7687:7687" # Bolt
+    volumes:
+      - neo4jdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # --- Policy engines --------------------------------------------------------
+  openfga-migrate:
+    image: openfga/openfga:v1.10.0
+    command: migrate
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER:?set it in .env}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/openfga?sslmode=disable
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  openfga:
+    image: openfga/openfga:v1.10.0
+    restart: unless-stopped
+    command: run
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://${POSTGRES_USER:?set it in .env}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/openfga?sslmode=disable
+      OPENFGA_PLAYGROUND_ENABLED: "true"
+      OPENFGA_LOG_FORMAT: json
+    ports:
+      - "8080:8080" # HTTP API
+      - "8081:8081" # gRPC
+      - "3000:3000" # playground
+    depends_on:
+      openfga-migrate: { condition: service_completed_successfully }
+
+  opa:
+    image: openpolicyagent/opa:1.9.0
+    restart: unless-stopped
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--watch", "--log-level=info", "/policies"]
+    ports: ["8181:8181"]
+    volumes:
+      - ./opa/policies:/policies:ro
+
+  # --- Tracing ---------------------------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.135.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    user: "0" # write to the bind-mounted traces dir regardless of host uid
+    ports:
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+      - ../data/traces:/traces
+
+  # --- Python services -------------------------------------------------------
+  identity:
+    <<: *python-service
+    command: ["uvicorn", "identity.app:app", "--host", "0.0.0.0", "--port", "8002"]
+    environment:
+      <<: *python-env
+      OTEL_SERVICE_NAME: identity
+      IDENTITY_ISSUER: http://identity:8002
+      IDENTITY_KEY_FILE: /keys/signing-key.pem
+      # IETF draft profile for agents acting on behalf of users (authorization code
+      # grant with requested_actor / actor_token). Experimental: on here for the demo's
+      # token choice; set IDENTITY_EXPERIMENTAL_AGENT_OBO=false to turn it off.
+      IDENTITY_EXPERIMENTAL_AGENT_OBO: ${IDENTITY_EXPERIMENTAL_AGENT_OBO:-true}
+    ports: ["8002:8002"]
+    volumes:
+      - identity-keys:/keys
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  analytics-api:
+    <<: *python-service
+    command: ["python", "-m", "analytics.app"]
+    environment:
+      <<: *python-env
+      OTEL_SERVICE_NAME: analytics-api
+      TRINO_INFO_URL: http://trino:8080/v1/info
+      POLARIS_HEALTH_URL: http://polaris:8182/q/health/ready
+      # Tools run the plan's source as the caller: Trino with their token, Postgres
+      # as app_tool with their principals set (RLS).
+      TRINO_URL: https://trino:8443
+      TRINO_CA: /certs/trino-cert.pem
+      APP_TOOL_DSN: postgresql://app_tool:${APP_TOOL_PASSWORD:?set it in .env}@postgres:5432/ops
+      NEO4J_URI: bolt://neo4j:7687
+      IDENTITY_URL: http://identity:8002
+    ports: ["8000:8000"] # MCP tools at /mcp, registry at /tools
+    volumes:
+      - ../data/certs:/certs:ro
+    depends_on:
+      neo4j: { condition: service_healthy }
+      identity: { condition: service_healthy }
+
+  authzen:
+    <<: *python-service
+    command: ["uvicorn", "authz.app:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *python-env
+      OTEL_SERVICE_NAME: authzen
+      OPENFGA_URL: http://openfga:8080
+      OPA_URL: http://opa:8181
+      IDENTITY_URL: http://identity:8002
+      NEO4J_URI: bolt://neo4j:7687
+      # Which engines decide unless a request names its own: openfga, opa, or both.
+      AUTHZEN_ENGINES: openfga,opa
+    ports: ["8001:8001"]
+    depends_on:
+      openfga: { condition: service_started }
+      opa: { condition: service_started }
+      identity: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+
+  # --- Agent platform: stub agents, planner, MCP server --------------------------
+  agents:
+    <<: *python-service
+    command: ["uvicorn", "agent.app:app", "--host", "0.0.0.0", "--port", "9100"]
+    environment:
+      <<: *python-env
+      OTEL_SERVICE_NAME: agents
+      AGENTS_PUBLIC_BASE: http://agents:9100
+      # An agent taking delegated work (A2A) plans and calls tools like any other.
+      IDENTITY_URL: http://identity:8002
+      MCP_URL: http://mcp-server:8004/mcp
+      PLANNER_URL: http://planner:8003
+      ANALYTICS_MCP_URL: http://analytics-api:8000/mcp
+      ANALYTICS_REGISTRY_URL: http://analytics-api:8000/tools
+    ports: ["9100:9100"] # A2A agent cards
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9100/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  planner:
+    <<: *python-service
+    command: ["uvicorn", "planner.app:app", "--host", "0.0.0.0", "--port", "8003"]
+    environment:
+      <<: *python-env
+      OTEL_SERVICE_NAME: planner
+      OPENFGA_URL: http://openfga:8080
+      OPA_URL: http://opa:8181
+      NEO4J_URI: bolt://neo4j:7687
+      IDENTITY_URL: http://identity:8002
+      AUTHZEN_URL: http://authzen:8001
+    ports: ["8003:8003"] # POST /plan
+    depends_on:
+      neo4j: { condition: service_healthy }
+      identity: { condition: service_healthy }
+      authzen: { condition: service_started }
+
+  mcp-server:
+    <<: *python-service
+    command: ["python", "-m", "mcp_server.server"]
+    environment:
+      <<: *python-env
+      OTEL_SERVICE_NAME: mcp-server
+      OPENFGA_URL: http://openfga:8080
+      OPA_URL: http://opa:8181
+      NEO4J_URI: bolt://neo4j:7687
+      IDENTITY_URL: http://identity:8002
+      AUTHZEN_URL: http://authzen:8001
+      MCP_PORT: "8004"
+    ports: ["8004:8004"] # MCP over streamable HTTP at /mcp
+    depends_on:
+      neo4j: { condition: service_healthy }
+      identity: { condition: service_healthy }
+      authzen: { condition: service_started }
+
+volumes:
+  neo4jdata:
+  pgdata:
+  miniodata:
+  identity-keys:

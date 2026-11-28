@@ -1,0 +1,190 @@
+# Synthetic investment-operations scenario.
+#
+# This file is the single source of truth for the fixed reference data (business
+# lines, tenants, mandates, portfolios, people). Everything else (instruments,
+# prices, trades, settlements, compliance checks, analytics) is generated from it
+# deterministically by `uv run python -m seed`.
+#
+# Two business lines sit on either side of a regulatory wall. Private Credit lends
+# to some companies whose equity is publicly traded, so it holds MNPI about them;
+# those equities go on the Public Markets restricted list.
+
+name: investment_ops
+seed: 20261120
+as_of: 2026-11-20
+
+windows:
+  ops_trade_days: 60          # ops keeps the last 60 calendar days of trades
+  warehouse_history_days: 365 # warehouse keeps one year of history and analytics
+  archive_start: 2023-01-02     # first day of cold history in the Iceberg archive
+
+# Static FX, units of USD per unit of currency. Good enough for synthetic NAVs.
+fx_to_usd: {USD: 1.0, EUR: 1.08, GBP: 1.27, JPY: 0.0067}
+
+business_lines:
+  - {id: bl_public, name: Public Markets, wall_side: public}
+  - {id: bl_private, name: Private Credit, wall_side: private}
+
+tenants:
+  - {id: t_northwind, name: Northwind Pension Fund, domicile: US}
+  - {id: t_harbor, name: Harbor University Endowment, domicile: US}
+  - {id: t_aurora, name: Aurora Assurance SA, domicile: LU}
+  - {id: t_kestrel, name: Kestrel Family Office, domicile: GB}
+
+strategies:
+  global_equity: {asset_classes: [equity], holdings: 18}
+  core_fixed_income: {asset_classes: [govt_bond, corp_bond], currencies: [USD], holdings: 12}
+  euro_credit: {asset_classes: [corp_bond, govt_bond], currencies: [EUR], holdings: 10}
+  balanced: {asset_classes: [equity, govt_bond, corp_bond], holdings: 16}
+  direct_lending: {asset_classes: [loan], currencies: [USD], holdings: 6}
+  senior_loans: {asset_classes: [loan], currencies: [EUR], holdings: 6}
+
+mandates:
+  - {id: m_nw_global_equity, tenant: t_northwind, business_line: bl_public, name: Northwind Global Equity, strategy: global_equity, base_currency: USD, benchmark: Synthetic World Equity Index}
+  - {id: m_nw_direct_lending, tenant: t_northwind, business_line: bl_private, name: Northwind Direct Lending, strategy: direct_lending, base_currency: USD, benchmark: Synthetic US Leveraged Loan Index}
+  - {id: m_harbor_core_fi, tenant: t_harbor, business_line: bl_public, name: Harbor Core Fixed Income, strategy: core_fixed_income, base_currency: USD, benchmark: Synthetic US Aggregate Bond Index}
+  - {id: m_aurora_euro_credit, tenant: t_aurora, business_line: bl_public, name: Aurora Euro Credit, strategy: euro_credit, base_currency: EUR, benchmark: Synthetic Euro Corporate Index}
+  - {id: m_aurora_senior_loans, tenant: t_aurora, business_line: bl_private, name: Aurora Senior Loans, strategy: senior_loans, base_currency: EUR, benchmark: Synthetic European Loan Index}
+  - {id: m_kestrel_balanced, tenant: t_kestrel, business_line: bl_public, name: Kestrel Balanced, strategy: balanced, base_currency: GBP, benchmark: Synthetic 60/40 Index}
+
+custodians:
+  - {id: c_granite, name: Granite Trust Custody, country: US}
+  - {id: c_meridian, name: Meridian Securities Services, country: LU}
+  - {id: c_thames, name: Thames Custodial Services, country: GB}
+
+# Personas: analyst, portfolio_manager, operations, compliance.
+# business_line null = sits above the wall (compliance only).
+staff:
+  - {id: u_pm_jordan, name: Jordan Reyes, persona: portfolio_manager, business_line: bl_public}
+  - {id: u_pm_priya, name: Priya Natarajan, persona: portfolio_manager, business_line: bl_public}
+  - {id: u_pm_mateo, name: Mateo Lindqvist, persona: portfolio_manager, business_line: bl_public}
+  - {id: u_pm_alex, name: Alex Okafor, persona: portfolio_manager, business_line: bl_private}
+  - {id: u_an_sam, name: Sam Whitfield, persona: analyst, business_line: bl_public}
+  - {id: u_an_noor, name: Noor Haddad, persona: analyst, business_line: bl_private}
+  - {id: u_ops_casey, name: Casey Moreau, persona: operations, business_line: bl_public}
+  - {id: u_ops_rin, name: Rin Takahashi, persona: operations, business_line: bl_private}
+  - {id: u_cmp_dana, name: Dana Kowalski, persona: compliance, business_line: null}
+
+# Canonical test case: u_pm_jordan manages exactly one mandate (m_nw_global_equity).
+portfolios:
+  - {id: p_nw_ge_growth, mandate: m_nw_global_equity, name: Northwind Global Equity - Growth Sleeve, manager: u_pm_jordan, custodian: c_granite, nav: 420000000, inception: 2019-03-01}
+  - {id: p_nw_ge_value, mandate: m_nw_global_equity, name: Northwind Global Equity - Value Sleeve, manager: u_pm_jordan, custodian: c_granite, nav: 380000000, inception: 2019-03-01}
+  - {id: p_nw_dl, mandate: m_nw_direct_lending, name: Northwind Direct Lending Fund I, manager: u_pm_alex, custodian: c_granite, nav: 250000000, inception: 2021-06-15}
+  - {id: p_harbor_fi_core, mandate: m_harbor_core_fi, name: Harbor Core Bond, manager: u_pm_priya, custodian: c_granite, nav: 300000000, inception: 2017-09-01}
+  - {id: p_harbor_fi_short, mandate: m_harbor_core_fi, name: Harbor Short Duration, manager: u_pm_priya, custodian: c_granite, nav: 120000000, inception: 2020-01-02}
+  - {id: p_aurora_ec, mandate: m_aurora_euro_credit, name: Aurora Euro IG Credit, manager: u_pm_mateo, custodian: c_meridian, nav: 510000000, inception: 2018-04-03}
+  - {id: p_aurora_sl, mandate: m_aurora_senior_loans, name: Aurora Senior Secured Loans, manager: u_pm_alex, custodian: c_meridian, nav: 200000000, inception: 2022-02-01}
+  - {id: p_kestrel_bal, mandate: m_kestrel_balanced, name: Kestrel Balanced Portfolio, manager: u_pm_priya, custodian: c_thames, nav: 90000000, inception: 2016-11-01}
+
+# Generated instrument universe: counts per asset class and currency.
+instrument_universe:
+  equity: {USD: 16, EUR: 8, GBP: 5, JPY: 3}
+  govt_bond: {USD: 5, EUR: 5, GBP: 2}
+  corp_bond: {USD: 10, EUR: 8, GBP: 3}
+  loan: {USD: 8, EUR: 8}
+
+# Loans to this many public-equity issuers create wall crossings (MNPI).
+wall_crossing_borrowers: 3
+
+# The platform host and the business processes principals work in. Principals form
+# a hierarchy: host > tenant / process > user or agent (mirrored as MEMBER_OF). Each
+# process covers semantic domains: the "domain" term of the entitlement intersection.
+host: {id: h_seam_platform, name: Seam agent platform}
+
+processes:
+  - id: pr_portfolio_management
+    name: Portfolio management
+    domains: [portfolio_management]
+    members: [u_pm_jordan, u_pm_priya, u_pm_mateo, u_pm_alex, u_an_sam, u_an_noor,
+              a_portfolio_analyst]
+  - id: pr_trade_settlement
+    name: Trade settlement
+    domains: [trading_operations]
+    members: [u_ops_casey, u_ops_rin, a_settlement_ops]
+  - id: pr_compliance_monitoring
+    name: Compliance monitoring
+    domains: [compliance, portfolio_management, trading_operations]
+    members: [u_cmp_dana]
+
+# Stewards certify crossings (candidate -> certified) and deprecate them. A semantic
+# domain's stewards own its concepts, metrics and bindings; `estate` covers every
+# other crossing. OpenFGA holds this as domain#steward and makes each decision.
+stewards:
+  portfolio_management: [u_an_sam, u_pm_priya]
+  trading_operations: [u_ops_casey]
+  compliance: [u_cmp_dana]
+  estate: [u_cmp_dana]
+
+# Physical estate: where each platform DataHub knows about is hosted.
+jurisdictions:
+  - {id: US, name: United States}
+  - {id: LU, name: Luxembourg}
+sources:
+  - {platform: postgres, name: Postgres hot store (ops), jurisdiction: US}
+  - {platform: iceberg, name: Iceberg estate (Polaris on MinIO), jurisdiction: LU}
+  - {platform: trino, name: Trino virtualization layer, jurisdiction: US}
+
+# Agents. A ceiling is the most an agent may ever reach. Acting on behalf of a user,
+# the effective scope is the user's scope intersected with the agent's ceiling.
+agents:
+  - id: a_portfolio_analyst
+    name: Portfolio Analyst Agent
+    description: Answers questions about portfolios, holdings, performance and risk.
+    modes: [autonomous, delegated]
+    ceiling: {business_lines: [bl_public]}
+    may_delegate_to: [a_settlement_ops]
+    skills:
+      - {id: portfolio_insight, name: Portfolio insight, description: Holdings, exposure and performance of portfolios, tags: [portfolio, holdings, performance]}
+  - id: a_settlement_ops
+    name: Settlement Operations Agent
+    description: Monitors trade settlement and custodian performance.
+    modes: [autonomous]
+    ceiling: {business_lines: [bl_public]}
+    skills:
+      - {id: settlement_monitoring, name: Settlement monitoring, description: Failed and pending settlements and custodian fail rates, tags: [settlement, custodian, operations]}
+
+# Distribution, declared as data only (no sharing infrastructure). Assets are named
+# the way the semantic model names sources (Trino catalog.schema.table); metrics by
+# Ossie model/metric.
+data_classes: [dc_mnpi, dc_client_pii, dc_holdings, dc_performance, dc_reference]
+
+shares:
+  - id: sh_northwind_performance
+    to: t_northwind
+    exposes: [lakehouse.warehouse.portfolio_performance, lakehouse.warehouse.portfolio_risk]
+    exposes_metrics: [portfolio_management/assets_under_management]
+  - id: sh_aurora_holdings
+    to: t_aurora
+    exposes: [lakehouse.warehouse.position_snapshot, lakehouse.warehouse.exposure]
+
+contracts:
+  - {tenant: t_northwind, data_class: dc_performance, aggregate_only: false, anonymized_only: false}
+  - {tenant: t_aurora, data_class: dc_performance, aggregate_only: false, anonymized_only: false}
+  # The sensitive one: Aurora may use holdings only aggregated and anonymized.
+  - {tenant: t_aurora, data_class: dc_holdings, aggregate_only: true, anonymized_only: true}
+
+# Stewards' decisions on the semantic model's candidate bindings, applied through the
+# certification workflow (OpenFGA checks each steward) by
+#   uv run python -m graph certify-scenario
+# Bindings not listed stay candidates, which plans never use.
+certifications:
+  - {concept: portfolio_management/portfolio, source: virtual.investment.portfolio_overview, by: u_an_sam, reason: Governed view with latest NAV and risk}
+  - {concept: portfolio_management/portfolio, source: lakehouse.warehouse.dim_portfolio, by: u_an_sam, reason: Warehouse dimension, refreshed daily}
+  - {concept: portfolio_management/portfolio, source: ops.reference.portfolio, by: u_pm_priya, reason: System of record for portfolios}
+  - {concept: portfolio_management/position, source: virtual.investment.positions, by: u_an_sam, reason: Governed view of live holdings}
+  - {concept: portfolio_management/position, source: lakehouse.warehouse.position_snapshot, by: u_pm_priya, reason: Month-end snapshots for history}
+  - {concept: portfolio_management/instrument, source: ops.reference.instrument, by: u_an_sam, reason: Security master}
+  - {concept: portfolio_management/instrument, source: lakehouse.warehouse.dim_instrument, by: u_pm_priya, reason: Warehouse copy of the security master}
+  - {concept: portfolio_management/portfolio_performance, source: lakehouse.warehouse.portfolio_performance, by: u_pm_priya, reason: Precomputed returns}
+  - {concept: portfolio_management/portfolio_risk, source: lakehouse.warehouse.portfolio_risk, by: u_pm_priya, reason: Precomputed risk}
+  - {concept: portfolio_management/exposure, source: lakehouse.warehouse.exposure, by: u_an_sam, reason: Precomputed exposure}
+  - {concept: portfolio_management/nav_history, source: lakehouse.warehouse.nav_daily, by: u_an_sam, reason: Daily NAV history}
+  - {concept: trading_operations/trade, source: virtual.investment.trade_history, by: u_ops_casey, reason: Hot and cold trades blended at the boundary}
+  - {concept: trading_operations/trade, source: ops.trading.trade, by: u_ops_casey, reason: Live trades, system of record}
+  - {concept: trading_operations/settlement, source: virtual.investment.settlement_monitor, by: u_ops_casey, reason: Live settlements with custodian fail rate}
+  - {concept: trading_operations/custodian, source: ops.reference.custodian, by: u_ops_casey, reason: Custodian reference}
+  - {concept: trading_operations/settlement_fail_rate, source: lakehouse.warehouse.settlement_fail_rate, by: u_ops_casey, reason: Monthly fail rates}
+  - {concept: compliance/compliance_check, source: ops.compliance.compliance_check, by: u_cmp_dana, reason: Live checks}
+  - {concept: portfolio_management/restricted_security, source: ops.compliance.restricted_list, by: u_pm_priya, reason: Restricted list of record}
+  - {concept: compliance/deal_pipeline, source: ops.deals.deal_pipeline, by: u_cmp_dana, reason: Pipeline of record; RLS at the source}
+  - {concept: compliance/compliance_breach_summary, source: lakehouse.warehouse.compliance_breach_summary, by: u_cmp_dana, reason: Monthly breach summary}

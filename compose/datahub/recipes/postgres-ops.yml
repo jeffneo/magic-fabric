@@ -1,0 +1,28 @@
+# Hot store. datahub_reader holds no RLS scope, so it reads metadata and sees no rows.
+# Stateful ingestion soft-deletes entities that disappear from the source.
+pipeline_name: seam-postgres-ops
+source:
+  type: postgres
+  config:
+    host_port: postgres:5432
+    database: ops
+    username: datahub_reader
+    password: "${DATAHUB_READER_PASSWORD}"
+    env: DEV
+    profiling: {enabled: false}
+    stateful_ingestion: {enabled: true, remove_stale_metadata: true}
+# Data classes are the catalog's to assign: tag each asset with a dc_* tag. The graph
+# mirrors the tags as CLASSIFIED_AS; OPA's dataclass policies govern the classes.
+transformers:
+  - type: pattern_add_dataset_tags
+    config:
+      tag_pattern:
+        rules:
+          ".*deal_pipeline.*": ["urn:li:tag:dc_mnpi"]
+          ".*client_contact.*": ["urn:li:tag:dc_client_pii"]
+          ".*position.*": ["urn:li:tag:dc_holdings"]
+          ".*(portfolio_performance|portfolio_risk|exposure|nav_daily|portfolio_overview).*": ["urn:li:tag:dc_performance"]
+          ".*(instrument|custodian|business_line|tenant|mandate|restricted_list|dim_portfolio|reference.portfolio).*": ["urn:li:tag:dc_reference"]
+sink:
+  type: datahub-rest
+  config: {server: http://datahub-gms:8080}

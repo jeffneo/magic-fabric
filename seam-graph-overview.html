@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seam Graph Overview</title>
+<style>
+  :root {
+    --bg: #fbfbfa; --surface: #ffffff; --band: #f3f3f1; --ink: #1d1d1b; --muted: #6b6b66;
+    --line: #d9d9d4; --edge: #a3a39c; --accent: #2f6fde; --accent-soft: #e8effc;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151514; --surface: #1d1d1b; --band: #1a1a19; --ink: #ecece8; --muted: #9a9a93;
+      --line: #34342f; --edge: #5f5f58; --accent: #6b9cf5; --accent-soft: #1f2a40;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151514; --surface: #1d1d1b; --band: #1a1a19; --ink: #ecece8; --muted: #9a9a93;
+    --line: #34342f; --edge: #5f5f58; --accent: #6b9cf5; --accent-soft: #1f2a40;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+       margin: 52px 0 14px; font-weight: 600; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 0 0 10px; }
+  .lede { color: var(--muted); max-width: 760px; margin-bottom: 0; }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .pitch { max-width: 820px; }
+  .pitch strong { font-weight: 600; }
+
+  figure { margin: 22px 0 0; overflow-x: auto; border: 1px solid var(--line);
+           border-radius: 10px; background: var(--surface); padding: 12px; }
+  figure svg { display: block; width: 100%; min-width: 820px; height: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; color: var(--muted); font-size: 13px;
+            margin-top: 10px; }
+  .legend span::before { content: ""; display: inline-block; vertical-align: middle;
+                         margin-right: 6px; }
+  .legend .l-flow::before { width: 22px; border-top: 1.5px solid var(--edge); }
+  .legend .l-loop::before { content: "↺"; color: var(--accent); margin-right: 4px; }
+  .legend .l-num::before { content: "7"; width: 16px; height: 16px; border-radius: 50%;
+                           border: 1px solid var(--edge); font-size: 10px; text-align: center;
+                           line-height: 15px; color: var(--ink); }
+
+  /* diagram */
+  .band rect { fill: var(--band); }
+  .band text { fill: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .09em; }
+  .node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+  .node .t { fill: var(--ink); font-size: 13px; font-weight: 600; }
+  .node .p { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+  .node .x { fill: var(--muted); font-size: 10.5px; }
+  .node .x tspan.loop { fill: var(--accent); }
+  .node circle { fill: none; stroke: var(--edge); }
+  .node .n { fill: var(--ink); font-size: 9.5px; font-weight: 600; text-anchor: middle; }
+  .node { cursor: pointer; transition: opacity .15s; }
+  .node:hover rect, .node.on rect { stroke: var(--accent); }
+  .edge { fill: none; stroke: var(--edge); stroke-width: 1.4; transition: opacity .15s; }
+  .elabel { fill: var(--muted); font-size: 10px; transition: opacity .15s; }
+  svg.focus .node:not(.on) { opacity: .22; }
+  svg.focus .edge:not(.on), svg.focus .elabel:not(.on) { opacity: .1; }
+  svg.focus .edge.on { stroke: var(--accent); stroke-width: 1.8; }
+  svg.focus .node.on rect { fill: var(--accent-soft); }
+
+  /* walkthrough */
+  ol.walk { padding-left: 20px; max-width: 860px; }
+  ol.walk li { margin-bottom: 8px; }
+  a.ref { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--line);
+          border-radius: 9px; font-size: 11px; line-height: 16px; text-align: center;
+          color: var(--ink); background: var(--surface); }
+  a.ref:hover { border-color: var(--accent); text-decoration: none; }
+
+  /* cards */
+  .stage { margin-top: 26px; }
+  .stage > .label { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+          padding: 14px 16px; scroll-margin-top: 20px; transition: border-color .15s; }
+  .card:target, .card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .card header { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
+  .card .num { font-size: 11px; font-weight: 600; color: var(--muted); min-width: 18px; }
+  .card .files { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-bottom: 8px;
+                 word-break: break-word; }
+  .card .files a { color: var(--muted); }
+  .card .files a:hover { color: var(--accent); }
+  .card p { font-size: 14px; }
+  .card p.why { color: var(--muted); font-size: 13.5px; margin: 0; }
+  .card p.why::before { content: "Why it matters: "; color: var(--ink); font-weight: 600; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td code { font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--surface); }
+  .stat b { display: block; font-size: 24px; letter-spacing: -0.01em; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+        overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; margin: 0; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Seam graph: what we built</h1>
+<p class="lede">A governance store for the links <em>between</em> the systems of an agent platform. It holds no data from inside them. This page follows one request through the most important files, from the systems of record to the proof that every standard can be swapped out.</p>
+
+<h2>In one paragraph</h2>
+<p class="pitch">Every system in the estate keeps owning what it owns: data in Postgres and Iceberg, assets in DataHub, vocabulary in Apache Ossie, decisions in OpenFGA and OPA. Nobody owns the <strong>connections</strong>: which concept is served by which asset, which policy governs it, which agent may reach it on whose behalf, which knowledge came from which run. The seam graph mirrors only identities and holds those connections as <strong>governed, time-bounded crossings</strong> in Neo4j. At runtime it acts as a <strong>planner</strong>. A principal and an intent go in. A recorded context plan comes out, naming the scope, the certified sources, the policies that decided, and the approved knowledge. The graph never fetches data and never decides access: the sources execute the plan and enforce their own policies.</p>
+
+<h2>The flow</h2>
+<figure>
+<svg id="dag" viewBox="0 0 1040 784" role="img" aria-labelledby="dag-title dag-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="dag-title">Seam graph data flow</title>
+  <desc id="dag-desc">Seven stages from home systems through sync, the seam graph, a runtime request, plan and execution, evidence and memory, to the standards demo.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <!-- stage bands -->
+  <g class="band"><rect x="0" y="0" width="1040" height="112"/><text x="32" y="15">1 · HOME SYSTEMS</text></g>
+  <g class="band"><text x="32" y="127">2 · SYNC</text></g>
+  <g class="band"><rect x="0" y="224" width="1040" height="112"/><text x="32" y="239">3 · SEAM GRAPH</text></g>
+  <g class="band"><text x="32" y="351">4 · RUNTIME</text></g>
+  <g class="band"><rect x="0" y="448" width="1040" height="112"/><text x="32" y="463">5 · PLAN &amp; EXECUTION</text></g>
+  <g class="band"><text x="32" y="575">6 · EVIDENCE</text></g>
+  <g class="band"><rect x="0" y="672" width="1040" height="112"/><text x="32" y="687">7 · PROOF</text></g>
+
+  <!-- edges -->
+  <path class="edge" data-from="estate" data-to="datahub" d="M208 56 H232" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="datahub" data-to="connectors" d="M320 88 C320 112,300 112,300 136" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="ossie" data-to="connectors" d="M520 88 C520 112,330 112,330 136" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="scenario" data-to="connectors" d="M720 88 C720 112,360 112,360 136" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="policy" data-to="connectors" d="M880 88 C880 112,390 112,390 136" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="connectors" data-to="apply" d="M408 168 H432" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="apply" data-to="graph" d="M520 200 V248" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="cert" data-to="graph" d="M800 200 C800 224,580 224,580 248" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="graph" data-to="governance" d="M600 280 H732" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="graph" data-to="planner" d="M540 312 C540 336,700 336,700 360" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="graph" data-to="authz" d="M590 312 C590 336,880 336,880 360" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="policy" data-to="authz" d="M992 88 V360" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="identity" data-to="agent" d="M208 392 H232" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="agent" data-to="gateway" d="M408 392 H432" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="gateway" data-to="planner" d="M608 392 H632" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="planner" data-to="authz" d="M808 392 H832" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="agent" data-to="tools" d="M320 424 V472" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="planner" data-to="plan" d="M720 424 V472" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="plan" data-to="tools" d="M632 504 H408" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="estate" data-to="tools" d="M32 56 H16 V504 H232" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="tools" data-to="telemetry" d="M320 536 V584" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="tools" data-to="lineage" d="M262 536 C262 560,150 560,150 584" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="telemetry" data-to="memory" d="M408 616 H470" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="plan" data-to="memory" d="M720 536 V584" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="lineage" data-to="demo" d="M120 648 C120 672,300 672,300 696" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="telemetry" data-to="demo" d="M320 648 C320 672,360 672,360 696" marker-end="url(#arrow)"/>
+  <path class="edge" data-from="memory" data-to="demo" d="M620 648 V696" marker-end="url(#arrow)"/>
+
+  <!-- edge labels -->
+  <text class="elabel" data-from="cert" data-to="graph" x="812" y="220">people certify</text>
+  <text class="elabel" data-from="policy" data-to="authz" x="984" y="232" text-anchor="end">engines decide</text>
+  <text class="elabel" data-from="agent" data-to="tools" x="326" y="452">plan, then call</text>
+  <text class="elabel" data-from="planner" data-to="plan" x="726" y="452">persisted</text>
+  <text class="elabel" data-from="plan" data-to="tools" x="520" y="498" text-anchor="middle">plan id</text>
+  <text class="elabel" data-from="estate" data-to="tools" x="22" y="498">sources execute + enforce</text>
+  <text class="elabel" data-from="tools" data-to="telemetry" x="326" y="564">spans</text>
+  <text class="elabel" data-from="tools" data-to="lineage" x="236" y="572">reads</text>
+  <text class="elabel" data-from="telemetry" data-to="memory" x="439" y="609" text-anchor="middle">episodes</text>
+  <text class="elabel" data-from="plan" data-to="memory" x="726" y="564">plans</text>
+
+  <!-- nodes: x = center - width/2, y = band top + 24 -->
+  <a href="#n-estate"><g class="node" data-id="estate"><rect x="32" y="24" width="176" height="64" rx="7"/><circle cx="47" cy="41" r="8.5"/><text class="n" x="47" y="44.5">1</text><text class="t" x="62" y="46">Data estate</text><text class="p" x="44" y="63">compose/ · src/seed/</text><text class="x" x="44" y="78">Postgres · Iceberg · Trino</text></g></a>
+  <a href="#n-datahub"><g class="node" data-id="datahub"><rect x="232" y="24" width="176" height="64" rx="7"/><circle cx="247" cy="41" r="8.5"/><text class="n" x="247" y="44.5">2</text><text class="t" x="262" y="46">DataHub catalog</text><text class="p" x="244" y="63">compose/datahub/</text><text class="x" x="244" y="78">assets · lineage · tags</text></g></a>
+  <a href="#n-ossie"><g class="node" data-id="ossie"><rect x="432" y="24" width="176" height="64" rx="7"/><circle cx="447" cy="41" r="8.5"/><text class="n" x="447" y="44.5">3</text><text class="t" x="462" y="46">Semantic model</text><text class="p" x="444" y="63">scenarios/…/semantic/</text><text class="x" x="444" y="78">Ossie concepts · metrics</text></g></a>
+  <a href="#n-scenario"><g class="node" data-id="scenario"><rect x="632" y="24" width="176" height="64" rx="7"/><circle cx="647" cy="41" r="8.5"/><text class="n" x="647" y="44.5">4</text><text class="t" x="662" y="46">Scenario files</text><text class="p" x="644" y="63">scenarios/…/*.yaml</text><text class="x" x="644" y="78">agents · flows · shares</text></g></a>
+  <a href="#n-policy"><g class="node" data-id="policy"><rect x="832" y="24" width="176" height="64" rx="7"/><circle cx="847" cy="41" r="8.5"/><text class="n" x="847" y="44.5">5</text><text class="t" x="862" y="46">Policy engines</text><text class="p" x="844" y="63">openfga/ · compose/opa/</text><text class="x" x="844" y="78">OpenFGA · OPA Rego</text></g></a>
+
+  <a href="#n-connectors"><g class="node" data-id="connectors"><rect x="232" y="136" width="176" height="64" rx="7"/><circle cx="247" cy="153" r="8.5"/><text class="n" x="247" y="156.5">6</text><text class="t" x="262" y="158">Sync connectors</text><text class="p" x="244" y="175">src/connectors/</text><text class="x" x="244" y="190">one per home system</text></g></a>
+  <a href="#n-apply"><g class="node" data-id="apply"><rect x="432" y="136" width="176" height="64" rx="7"/><circle cx="447" cy="153" r="8.5"/><text class="n" x="447" y="156.5">7</text><text class="t" x="462" y="158">Idempotent apply</text><text class="p" x="444" y="175">src/graph/sync.py</text><text class="x" x="444" y="190">end crossings, never delete</text></g></a>
+  <a href="#n-cert"><g class="node" data-id="cert"><rect x="732" y="136" width="176" height="64" rx="7"/><circle cx="747" cy="153" r="8.5"/><text class="n" x="747" y="156.5">8</text><text class="t" x="762" y="158">Certification</text><text class="p" x="744" y="175">src/graph/</text><text class="x" x="744" y="190">certification · history</text></g></a>
+
+  <a href="#n-graph"><g class="node" data-id="graph"><rect x="240" y="248" width="360" height="64" rx="7"/><circle cx="255" cy="265" r="8.5"/><text class="n" x="255" y="268.5">9</text><text class="t" x="270" y="270">Seam graph · Neo4j Enterprise</text><text class="p" x="252" y="287">cypher/ · src/graph/</text><text class="x" x="252" y="302">thin mirror nodes · governed, time-bounded crossings</text></g></a>
+  <a href="#n-governance"><g class="node" data-id="governance"><rect x="732" y="248" width="176" height="64" rx="7"/><circle cx="747" cy="265" r="8.5"/><text class="n" x="747" y="268.5">10</text><text class="t" x="762" y="270">Governance queries</text><text class="p" x="744" y="287">src/mcp_server/</text><text class="x" x="744" y="302">impact · audit · process</text></g></a>
+
+  <a href="#n-identity"><g class="node" data-id="identity"><rect x="32" y="360" width="176" height="64" rx="7"/><circle cx="47" cy="377" r="8.5"/><text class="n" x="47" y="380.5">11</text><text class="t" x="62" y="382">Identity &amp; tokens</text><text class="p" x="44" y="399">src/identity/</text><text class="x" x="44" y="414">RFC 8693 · OBO draft</text></g></a>
+  <a href="#n-agent"><g class="node" data-id="agent"><rect x="232" y="360" width="176" height="64" rx="7"/><circle cx="247" cy="377" r="8.5"/><text class="n" x="247" y="380.5">12</text><text class="t" x="262" y="382">Agent stubs</text><text class="p" x="244" y="399">src/agent/</text><text class="x" x="244" y="414">workflow runner · A2A</text></g></a>
+  <a href="#n-gateway"><g class="node" data-id="gateway"><rect x="432" y="360" width="176" height="64" rx="7"/><circle cx="447" cy="377" r="8.5"/><text class="n" x="447" y="380.5">13</text><text class="t" x="462" y="382">Gateway (optional)</text><text class="p" x="444" y="399">compose/gateway/</text><text class="x" x="444" y="414">agentgateway · Router</text></g></a>
+  <a href="#n-planner"><g class="node" data-id="planner"><rect x="632" y="360" width="176" height="64" rx="7"/><circle cx="647" cy="377" r="8.5"/><text class="n" x="647" y="380.5">14</text><text class="t" x="662" y="382">Context planner</text><text class="p" x="644" y="399">src/planner/</text><text class="x" x="644" y="414">scope → intent → rank</text></g></a>
+  <a href="#n-authz"><g class="node" data-id="authz"><rect x="832" y="360" width="176" height="64" rx="7"/><circle cx="847" cy="377" r="8.5"/><text class="n" x="847" y="380.5">15</text><text class="t" x="862" y="382">AuthZEN adapter</text><text class="p" x="844" y="399">src/authz/</text><text class="x" x="844" y="414">context in, decision out</text></g></a>
+
+  <a href="#n-tools"><g class="node" data-id="tools"><rect x="232" y="472" width="176" height="64" rx="7"/><circle cx="247" cy="489" r="8.5"/><text class="n" x="247" y="492.5">17</text><text class="t" x="262" y="494">Analytics tools</text><text class="p" x="244" y="511">src/analytics/</text><text class="x" x="244" y="526">MCP · runs only the plan</text></g></a>
+  <a href="#n-plan"><g class="node" data-id="plan"><rect x="632" y="472" width="176" height="64" rx="7"/><circle cx="647" cy="489" r="8.5"/><text class="n" x="647" y="492.5">16</text><text class="t" x="662" y="494">ContextPlan record</text><text class="p" x="644" y="511">cypher/</text><text class="x" x="644" y="526">plan_persist.cypher</text></g></a>
+
+  <a href="#n-lineage"><g class="node" data-id="lineage"><rect x="32" y="584" width="176" height="64" rx="7"/><circle cx="47" cy="601" r="8.5"/><text class="n" x="47" y="604.5">19</text><text class="t" x="62" y="606">OpenLineage</text><text class="p" x="44" y="623">src/agent/lineage.py</text><text class="x" x="44" y="638"><tspan class="loop">↺</tspan> lands in DataHub (2)</text></g></a>
+  <a href="#n-telemetry"><g class="node" data-id="telemetry"><rect x="232" y="584" width="176" height="64" rx="7"/><circle cx="247" cy="601" r="8.5"/><text class="n" x="247" y="604.5">18</text><text class="t" x="262" y="606">Traces → Episodes</text><text class="p" x="244" y="623">src/connectors/otel.py</text><text class="x" x="244" y="638">OTel GenAI spans</text></g></a>
+  <a href="#n-memory"><g class="node" data-id="memory"><rect x="470" y="584" width="300" height="64" rx="7"/><circle cx="485" cy="601" r="8.5"/><text class="n" x="485" y="604.5">20</text><text class="t" x="500" y="606">Memory gate (CoALA)</text><text class="p" x="482" y="623">src/memory/</text><text class="x" x="482" y="638">candidate → ratify → knowledge → skill <tspan class="loop">↺</tspan> agent (12)</text></g></a>
+
+  <a href="#n-demo"><g class="node" data-id="demo"><rect x="260" y="696" width="520" height="64" rx="7"/><circle cx="275" cy="713" r="8.5"/><text class="n" x="275" y="716.5">21</text><text class="t" x="290" y="718">Standards demo · uv run demo</text><text class="p" x="272" y="735">src/demo/</text><text class="x" x="272" y="750">same request · any standard per hop · plan, decisions, IDs, hop table · matrix proof</text></g></a>
+</svg>
+</figure>
+<div class="legend">
+  <span class="l-flow">flow within one run (it is a DAG)</span>
+  <span class="l-loop">feeds the <em>next</em> run, which closes the loop</span>
+  <span class="l-num">number = card below</span>
+  <span>Hover a box to trace what it depends on and what depends on it. Click it to read the card.</span>
+</div>
+
+<h2>One request, end to end</h2>
+<p>The canonical test: agent <code>a_portfolio_analyst</code> runs the <code>portfolio-review</code> workflow with the intent <em>“Show the holdings and market value of my portfolios, and any failed settlements.”</em> It runs once autonomously and once on behalf of the portfolio manager Jordan. The same request yields two different, correct scopes, each with a decision path you can trace.</p>
+<ol class="walk">
+  <li><b>Before any request,</b> connectors <a class="ref" href="#n-connectors">6</a> mirror the identities from DataHub, Ossie, OpenFGA, OPA, the agent cards and the scenario files <a class="ref" href="#n-datahub">2</a>–<a class="ref" href="#n-policy">5</a> into the graph <a class="ref" href="#n-graph">9</a>, and stewards certify the bindings <a class="ref" href="#n-cert">8</a>. No rows are copied.</li>
+  <li><b>Token.</b> The agent gets its own JWT, or a delegated one for Jordan via RFC 8693, where the <code>act</code> claim names the agent <a class="ref" href="#n-identity">11</a>.</li>
+  <li><b>Ask for a plan.</b> The workflow's first step calls <code>plan_context</code> over MCP or HTTP <a class="ref" href="#n-agent">12</a>, optionally through a gateway that asks AuthZEN first <a class="ref" href="#n-gateway">13</a>.</li>
+  <li><b>Scope as a pre-filter.</b> The planner intersects host ∩ tenant ∩ process ∩ user ∩ domain over certified crossings <a class="ref" href="#n-planner">14</a>. Autonomous: 4 public mandates. For Jordan: only <code>m_nw_global_equity</code>. Every element carries the graph path that justifies it.</li>
+  <li><b>Intent and sources.</b> The intent is matched against the Ossie vocabulary. <code>settlement</code> is named but excluded, because its domain is outside the effective scope. <code>position</code> gets the certified binding ranked highest: <code>virtual.investment.positions</code>, a Trino view located in the US.</li>
+  <li><b>Decisions.</b> For each concept and each principal, the AuthZEN adapter sends graph context to OpenFGA (<code>domain#worker</code>) and OPA (<code>seam.dataclass/allow</code>) <a class="ref" href="#n-authz">15</a>. The graph supplies context and never decides.</li>
+  <li><b>Record.</b> The plan is persisted with what it selected, applied and included <a class="ref" href="#n-plan">16</a>. Tools run only what the plan names, under the caller's identity <a class="ref" href="#n-tools">17</a>, and Postgres row-level security and Trino's OPA plugin enforce <a class="ref" href="#n-estate">1</a>.</li>
+  <li><b>Evidence.</b> Spans become an Episode that <code>FOLLOWED</code> the plan <a class="ref" href="#n-telemetry">18</a>. Reads become OpenLineage runs in DataHub <a class="ref" href="#n-lineage">19</a>. Repeated successful runs become a candidate, a steward ratifies it, and it becomes an Agent Skill that the agent follows next time <a class="ref" href="#n-memory">20</a>.</li>
+  <li><b>Proof.</b> The demo runs this request with every combination of standards and shows the plan never changes except when the principal does <a class="ref" href="#n-demo">21</a>.</li>
+</ol>
+
+<h2>Every box, explained</h2>
+
+<div class="stage"><div class="label">1 · Home systems: each stays the system of record for what it owns</div>
+<div class="cards">
+  <article class="card" id="n-estate" data-id="estate"><header><span class="num">1</span><h3>Data estate</h3></header>
+    <div class="files"><a href="compose/compose.yaml">compose/compose.yaml</a> · <a href="src/seed/">src/seed/</a> · <a href="scenarios/investment_ops/sql/">scenarios/investment_ops/sql/</a></div>
+    <p>A synthetic investment-operations estate:</p>
+    <ul>
+      <li>Postgres <code>ops</code> for current state, with row-level security.</li>
+      <li>Iceberg warehouse and archive tables on MinIO, behind the Polaris REST catalog.</li>
+      <li>Trino as the Denodo replacement: a <code>virtual</code> catalog of logical views, including federation and hot/cold <code>UNION</code>s, with the OPA access-control plugin.</li>
+    </ul>
+    <p class="why">This is the only place data is read or enforced. The graph never sits in the data path.</p></article>
+  <article class="card" id="n-datahub" data-id="datahub"><header><span class="num">2</span><h3>DataHub catalog</h3></header>
+    <div class="files"><a href="compose/datahub/">compose/datahub/</a> (recipes, glossary)</div>
+    <p>The system of record for assets. It ingests Postgres, Iceberg and Trino metadata, links each Trino dataset to its native sibling, carries view-to-source lineage and the <code>dc_*</code> classification tags, and receives OpenLineage events.</p>
+    <p class="why">There is one path for asset metadata. The graph never reads schemas directly.</p></article>
+  <article class="card" id="n-ossie" data-id="ossie"><header><span class="num">3</span><h3>Semantic model</h3></header>
+    <div class="files"><a href="scenarios/investment_ops/semantic/">scenarios/investment_ops/semantic/*.ossie.yaml</a> · <a href="src/connectors/ossie.py">src/connectors/ossie.py</a></div>
+    <p>Apache Ossie (core 0.3.0.dev0) holds the domains, the concepts (datasets), the metrics and the dimensions. Each dataset's source becomes a <em>candidate</em> <code>BOUND_TO</code> crossing. The converter works both ways: the graph exports back to valid, schema-checked Ossie YAML.</p>
+    <p class="why">The business vocabulary lives here, and intents are classified against it.</p></article>
+  <article class="card" id="n-scenario" data-id="scenario"><header><span class="num">4</span><h3>Scenario files</h3></header>
+    <div class="files"><a href="scenarios/investment_ops/scenario.yaml">scenario.yaml</a> · <a href="scenarios/investment_ops/workflows/">workflows/*.sw.yaml</a></div>
+    <p>These files declare everything that has no other home system:</p>
+    <ul>
+      <li>the agents, published as A2A cards</li>
+      <li>CNCF Serverless Workflow definitions</li>
+      <li>the jurisdiction of each physical source</li>
+      <li>shares and contract terms</li>
+      <li>certification decisions</li>
+    </ul>
+    <p class="why">Shares and contracts are modeled as data only. No sharing infrastructure is invented.</p></article>
+  <article class="card" id="n-policy" data-id="policy"><header><span class="num">5</span><h3>Policy engines</h3></header>
+    <div class="files"><a href="scenarios/investment_ops/openfga/model.json">openfga/model.json</a> · <a href="src/seed/openfga.py">src/seed/openfga.py</a> · <a href="compose/opa/policies/">compose/opa/policies/</a></div>
+    <p>OpenFGA holds the relationships: host ▸ tenant ▸ process ▸ user, mandates, business lines and stewards. OPA (Rego) holds the contextual rules: data class, the regulatory wall, persona, and external tenants.</p>
+    <p class="why">Decisions live here. The graph holds only <code>PolicyRef</code>s pointing at them, never the policy logic.</p></article>
+</div></div>
+
+<div class="stage"><div class="label">2 · Sync: identities in, crossings governed</div>
+<div class="cards">
+  <article class="card" id="n-connectors" data-id="connectors"><header><span class="num">6</span><h3>Sync connectors</h3></header>
+    <div class="files"><a href="src/connectors/">src/connectors/</a> ossie · datahub · datahub_events · openfga · opa · a2a · mcp_tools · workflows · otel · scenario</div>
+    <p>There is one connector per home system. Each is a pure <code>extract()</code> that returns a snapshot of mirror nodes and crossings. DataHub is loaded through GraphQL and then kept current from its Kafka change log.</p>
+    <p class="why">Every integration can be removed or swapped. Adding a system is one module.</p></article>
+  <article class="card" id="n-apply" data-id="apply"><header><span class="num">7</span><h3>Idempotent apply</h3></header>
+    <div class="files"><a href="src/graph/sync.py">src/graph/sync.py</a> · <a href="cypher/schema.cypher">cypher/schema.cypher</a></div>
+    <p>Nodes are merged by <code>uid</code>, with version hashes. A crossing that changes or disappears is <em>ended</em> (<code>validTo</code>), never deleted. A connector only touches what it asserted itself, and a guard stops mass retirement. Schema constraints enforce the required governance properties.</p>
+    <p class="why">“What was true when the agent ran?” always has an answer.</p></article>
+  <article class="card" id="n-cert" data-id="cert"><header><span class="num">8</span><h3>Certification</h3></header>
+    <div class="files"><a href="src/graph/certification.py">src/graph/certification.py</a> · <a href="src/graph/history.py">src/graph/history.py</a></div>
+    <p>Crossings move from candidate to certified to deprecated, by a person whom OpenFGA recognizes as a steward of that domain. Each change supersedes the previous version instead of editing it. As-of queries replay any moment.</p>
+    <p class="why">The planner uses only certified, currently valid crossings.</p></article>
+</div></div>
+
+<div class="stage"><div class="label">3 · The seam graph</div>
+<div class="cards">
+  <article class="card" id="n-graph" data-id="graph"><header><span class="num">9</span><h3>Seam graph · Neo4j Enterprise</h3></header>
+    <div class="files"><a href="cypher/">cypher/</a> (52 parameterized queries) · <a href="src/graph/">src/graph/</a> · <a href="src/graph/queries.py">queries.py</a></div>
+    <p>Mirror nodes are thin: <code>uid</code>, <code>homeSystem</code>, <code>externalId</code>, <code>version</code>. The crossings are rich: <code>status</code>, <code>method</code>, <code>assertedBy</code>, <code>certifiedBy</code>, <code>validFrom</code>/<code>validTo</code>, plus mode, authority and rationale on each binding. The graph holds models, not instances. The only exceptions are scope anchors such as tenants and mandates.</p>
+    <p class="why">The links between systems become first-class, governed, queryable data instead of glue code.</p></article>
+  <article class="card" id="n-governance" data-id="governance"><header><span class="num">10</span><h3>Governance queries</h3></header>
+    <div class="files"><a href="src/mcp_server/server.py">src/mcp_server/server.py</a> · <a href="src/graph/impact.py">impact.py</a> · <a href="src/graph/audit.py">audit.py</a> · <a href="src/graph/process.py">process.py</a></div>
+    <p>The MCP server's tools are <code>plan_context</code>, <code>explain_plan</code>, <code>impact_of_change</code>, <code>audit_access_paths</code> and <code>check_memory_shareability</code>. Process verification covers reachability, cycles, and whether a control step sits on every path to a terminal step.</p>
+    <p class="why">Each crossing is one hop, but every useful question chains 5–10 of them, and the path itself is the answer.</p></article>
+</div></div>
+
+<div class="stage"><div class="label">4 · A request at runtime</div>
+<div class="cards">
+  <article class="card" id="n-identity" data-id="identity"><header><span class="num">11</span><h3>Identity &amp; tokens</h3></header>
+    <div class="files"><a href="src/identity/app.py">src/identity/app.py</a> · <a href="src/authz/tokens.py">src/authz/tokens.py</a></div>
+    <p>A local JWT issuer for agent and user tokens. It supports RFC 8693 token exchange with nested <code>act</code> chains, and the IETF agent on-behalf-of draft as an experimental option that yields the same claims.</p>
+    <p class="why">Autonomous and delegated principals stay distinct, and every agent in a chain is visible.</p></article>
+  <article class="card" id="n-agent" data-id="agent"><header><span class="num">12</span><h3>Agent stubs</h3></header>
+    <div class="files"><a href="src/agent/runner.py">runner.py</a> · <a href="src/agent/client.py">client.py</a> · <a href="src/agent/app.py">app.py</a> · <a href="src/agent/a2a.py">a2a.py</a> · <a href="src/agent/skills.py">skills.py</a></div>
+    <p>The agent runs a Serverless Workflow: plan first, then call each tool with the plan ID. It also:</p>
+    <ul>
+      <li>serves its A2A card</li>
+      <li>accepts delegated work by exchanging the caller's token again, so the chain grows</li>
+      <li>hosts a human review queue</li>
+    </ul>
+    <p class="why">Shows both kinds of principal and agent-to-agent hand-off, end to end.</p></article>
+  <article class="card" id="n-gateway" data-id="gateway"><header><span class="num">13</span><h3>Gateway (optional)</h3></header>
+    <div class="files"><a href="compose/gateway/agentgateway.yaml">agentgateway.yaml</a> · <a href="compose/gateway/agent-router.yaml">agent-router.yaml</a></div>
+    <p>agentgateway asks AuthZEN before each tool call, using the forwarded bearer token as the subject, and proxies A2A. Agent Router (Envoy AI Gateway) forwards the caller's own token through an <code>MCPRoute</code>. Both are optional compose profiles.</p>
+    <p class="why">Proves that the planner behaves the same behind any gateway, or none.</p></article>
+  <article class="card" id="n-planner" data-id="planner"><header><span class="num">14</span><h3>Context planner</h3></header>
+    <div class="files"><a href="src/planner/entitlement.py">entitlement.py</a> · <a href="src/planner/intent.py">intent.py</a> · <a href="src/planner/ranking.py">ranking.py</a> · <a href="src/planner/plan.py">plan.py</a> · <a href="src/planner/app.py">app.py</a></div>
+    <p>The planner works in five steps:</p>
+    <ol>
+      <li>The entitlement intersection runs first, as a pre-filter.</li>
+      <li>The intent is classified deterministically against the semantic model.</li>
+      <li>Certified bindings are ranked by authority, freshness, latency and custody.</li>
+      <li>AuthZEN decides each concept.</li>
+      <li>The plan is written out.</li>
+    </ol>
+    <p>Delegation hops are checked against <code>MAY_DELEGATE_TO</code>.</p>
+    <p class="why">Scope is computed before anything is fetched, and every element carries its path.</p></article>
+  <article class="card" id="n-authz" data-id="authz"><header><span class="num">15</span><h3>AuthZEN adapter</h3></header>
+    <div class="files"><a href="src/authz/decision.py">decision.py</a> · <a href="src/authz/context.py">context.py</a> · <a href="src/authz/openfga.py">openfga.py</a> · <a href="src/authz/opa.py">opa.py</a> · <a href="src/authz/app.py">app.py</a></div>
+    <p>An AuthZEN Authorization API 1.0 endpoint. The graph supplies the subject's and the resource's attributes, and OpenFGA, OPA or both decide. Every principal in the chain must be permitted. The response is a decision trace naming the engine and policy behind each verdict.</p>
+    <p class="why">The graph supplies context; it never decides.</p></article>
+</div></div>
+
+<div class="stage"><div class="label">5 · Plan &amp; execution</div>
+<div class="cards">
+  <article class="card" id="n-plan" data-id="plan"><header><span class="num">16</span><h3>ContextPlan record</h3></header>
+    <div class="files"><a href="cypher/plan_persist.cypher">cypher/plan_persist.cypher</a> · <a href="cypher/plan_read.cypher">plan_read.cypher</a></div>
+    <p>A <code>Request</code> links by <code>BY</code> to the agent, the user and any delegating agents. The <code>ContextPlan</code> links by <code>SELECTED</code> to assets, by <code>APPLIED {decision}</code> to <code>PolicyRef</code>s, and by <code>INCLUDED</code> to knowledge. This is CoALA's working memory: exactly what the agent was given.</p>
+    <p class="why">Every plan can be audited and explained later.</p></article>
+  <article class="card" id="n-tools" data-id="tools"><header><span class="num">17</span><h3>Analytics tools</h3></header>
+    <div class="files"><a href="src/analytics/executor.py">executor.py</a> · <a href="src/analytics/tools.py">tools.py</a> · <a href="src/analytics/app.py">app.py</a></div>
+    <p>An MCP server of analytics tools. Each tool checks that the plan belongs to the caller and queries only the source the plan selected, under the caller's identity: Postgres row-level security through session settings, Trino's OPA plugin through the caller's token.</p>
+    <p class="why">Plan, don't fetch: the sources do the enforcing.</p></article>
+</div></div>
+
+<div class="stage"><div class="label">6 · Evidence and memory</div>
+<div class="cards">
+  <article class="card" id="n-telemetry" data-id="telemetry"><header><span class="num">18</span><h3>Traces → Episodes</h3></header>
+    <div class="files"><a href="src/agent/telemetry.py">src/agent/telemetry.py</a> · <a href="src/connectors/otel.py">src/connectors/otel.py</a> · <a href="compose/otel/">compose/otel/</a></div>
+    <p>The agent emits OpenTelemetry GenAI spans that carry <code>context_plan.id</code>. The collector exports them to files, and the connector turns each run into an <code>Episode</code> that <code>FOLLOWED</code> its plan and <code>USED</code> its tools. This is episodic memory.</p>
+    <p class="why">What the agent did is linked to what it was allowed to see.</p></article>
+  <article class="card" id="n-lineage" data-id="lineage"><header><span class="num">19</span><h3>OpenLineage</h3></header>
+    <div class="files"><a href="src/agent/lineage.py">src/agent/lineage.py</a></div>
+    <p>Each read emits START and COMPLETE events for the job <code>workflow.agent.tool</code>. The dataset names resolve to the same URNs DataHub's own ingestion created, and a facet carries the plan ID and trace ID.</p>
+    <p class="why">Agent reads appear in the catalog's lineage and lead back to the plan.</p></article>
+  <article class="card" id="n-memory" data-id="memory"><header><span class="num">20</span><h3>Memory gate (CoALA)</h3></header>
+    <div class="files"><a href="src/memory/candidates.py">candidates.py</a> · <a href="src/memory/knowledge.py">knowledge.py</a> · <a href="src/memory/shareability.py">shareability.py</a> · <a href="src/memory/skills.py">skills.py</a></div>
+    <p>Repeated evidence from episodes becomes a candidate. A domain steward ratifies it, and it becomes a <code>KnowledgeItem</code> scoped to a user, an agent, a tenant or shared. Ratified procedures are exported as Agent Skills folders. A shareability check walks the candidate's plans and assets to the tenants' contract terms.</p>
+    <p class="why">The graph proposes with evidence; people certify.</p></article>
+</div></div>
+
+<div class="stage"><div class="label">7 · Proof</div>
+<div class="cards">
+  <article class="card" id="n-demo" data-id="demo"><header><span class="num">21</span><h3>Standards demo</h3></header>
+    <div class="files"><a href="src/demo/">src/demo/</a> options · hops · run · matrix · exchange · render</div>
+    <p><code>uv run demo</code> sends the same request and lets you choose the standard for each hop: principal, token, MCP or HTTP, gateway, decision engine, A2A, telemetry, lineage, skills, and the Ossie exchange. It prints the plan, the decision trace, a ready-to-run Neo4j Browser query, the IDs and a hop table. <code>uv run demo matrix</code> asserts that only the principal changes the plan.</p>
+    <p class="why">This is the evidence that every module is swappable and that the planner never depends on which standard carried a hop.</p></article>
+</div></div>
+
+<h2>Rules the code keeps</h2>
+<table>
+  <tr><th>Rule</th><th>Where it is held</th></tr>
+  <tr><td>Govern the seams; replace nothing</td><td>Connectors only mirror identities <a class="ref" href="#n-connectors">6</a>. Asset metadata reaches the graph only through DataHub <a class="ref" href="#n-datahub">2</a>.</td></tr>
+  <tr><td>Plan; don't fetch or enforce</td><td>The planner returns names, not data <a class="ref" href="#n-planner">14</a>. Tools execute and sources enforce <a class="ref" href="#n-tools">17</a> <a class="ref" href="#n-estate">1</a>. The graph never decides <a class="ref" href="#n-authz">15</a>.</td></tr>
+  <tr><td>Scope is an intersection, computed first</td><td><code>effective_scope()</code> in <code>src/planner/entitlement.py</code>, with a justifying path for every element <a class="ref" href="#n-planner">14</a>.</td></tr>
+  <tr><td>Two kinds of principal</td><td>Autonomous ceiling, or the user narrowing the agent through an RFC 8693 <code>act</code> chain. Every agent in an A2A chain is intersected too <a class="ref" href="#n-identity">11</a> <a class="ref" href="#n-planner">14</a>.</td></tr>
+  <tr><td>Every crossing is time-bounded and attributable</td><td>End, never delete <a class="ref" href="#n-apply">7</a>. Certification and as-of queries <a class="ref" href="#n-cert">8</a>.</td></tr>
+  <tr><td>Knowledge is separate from memory</td><td>Episode → candidate → human ratification → knowledge → skill <a class="ref" href="#n-memory">20</a>.</td></tr>
+  <tr><td>Open standards, every module optional</td><td>A single swap matrix covers MCP, A2A, AuthZEN, RFC 8693, OpenTelemetry, OpenLineage, Agent Skills and Ossie <a class="ref" href="#n-demo">21</a>.</td></tr>
+</table>
+
+<h2>Proof, as of today</h2>
+<div class="stats">
+  <div class="stat"><b>175</b><span>tests passing, including the scenario tests that assert both the result and the path</span></div>
+  <div class="stat"><b>1,296</b><span>standard combinations in the full matrix: one plan per principal</span></div>
+  <div class="stat"><b>4 → 1</b><span>mandates in scope, autonomous vs. on behalf of Jordan (same request)</span></div>
+  <div class="stat"><b>21</b><span>components; each can be traced in Neo4j Browser from any plan</span></div>
+</div>
+
+<h2>Run it</h2>
+<pre>cp .env.example .env                              # dev credentials (not committed)
+docker compose up -d --wait                       # core stack, incl. Neo4j
+docker compose --profile datahub up -d            # catalog (≈8 GB)
+uv run python -m connectors sync                  # mirror every home system
+uv run demo menu                                  # pick a standard per hop, then run
+uv run demo --principal portfolio_manager --gateway agentgateway --a2a human --lineage --skills --exchange
+uv run demo matrix                                # modularity proof (66 runs; --full for 1,296)
+uv run pytest                                     # 175 tests</pre>
+
+<footer>Generated from the repository's current state. File links open the sources relative to this page. The full specification is in <a href="CLAUDE.md">CLAUDE.md</a>, and run notes per milestone are in <a href="README.md">README.md</a>.</footer>
+</main>
+
+<script>
+(() => {
+  const svg = document.getElementById('dag');
+  const nodes = [...svg.querySelectorAll('.node')];
+  const edges = [...svg.querySelectorAll('.edge')].map(el => ({el, from: el.dataset.from, to: el.dataset.to}));
+  const labels = [...svg.querySelectorAll('.elabel')];
+  const cards = [...document.querySelectorAll('.card')];
+
+  const reach = (id, forward) => {
+    const seen = new Set([id]), stack = [id];
+    while (stack.length) {
+      const n = stack.pop();
+      for (const e of edges) {
+        const [a, b] = forward ? [e.from, e.to] : [e.to, e.from];
+        if (a === n && !seen.has(b)) { seen.add(b); stack.push(b); }
+      }
+    }
+    return seen;
+  };
+  const onPath = (up, down, f, t) => (up.has(f) && up.has(t)) || (down.has(f) && down.has(t));
+
+  const focus = id => {
+    if (!id) {
+      svg.classList.remove('focus');
+      [...nodes, ...labels, ...edges.map(e => e.el), ...cards].forEach(x => x.classList.remove('on'));
+      return;
+    }
+    const up = reach(id, false), down = reach(id, true);
+    const all = new Set([...up, ...down]);
+    svg.classList.add('focus');
+    nodes.forEach(n => n.classList.toggle('on', all.has(n.dataset.id)));
+    edges.forEach(e => e.el.classList.toggle('on', onPath(up, down, e.from, e.to)));
+    labels.forEach(l => l.classList.toggle('on', onPath(up, down, l.dataset.from, l.dataset.to)));
+    cards.forEach(c => c.classList.toggle('on', c.dataset.id === id));
+  };
+
+  nodes.forEach(n => {
+    n.addEventListener('mouseenter', () => focus(n.dataset.id));
+    n.addEventListener('mouseleave', () => focus(null));
+  });
+  cards.forEach(c => {
+    c.addEventListener('mouseenter', () => {
+      focus(c.dataset.id);
+      c.classList.add('on');
+    });
+    c.addEventListener('mouseleave', () => focus(null));
+  });
+})();
+</script>
+</body>
+</html>

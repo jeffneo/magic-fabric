@@ -1,0 +1,11 @@
+# Entry point so `docker compose` works from the repo root.
+# Neo4j is not part of this stack yet.
+#   core:      docker compose up -d --build --wait
+#   catalog:   docker compose --profile datahub up -d --wait
+#   gateways:  docker compose --profile agentgateway up -d   (or agent-router)
+name: seam-graph
+
+include:
+  - compose/compose.yaml
+  - compose/datahub/compose.yaml
+  - compose/gateway/compose.yaml
