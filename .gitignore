@@ -10,6 +10,7 @@ data/lake/*
 data/certs/*
 data/identity/
 data/skills/
+data/visual/
 
 # Local secrets and generated keys (never commit)
 .env

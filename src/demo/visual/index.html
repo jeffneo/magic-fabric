@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seam Graph 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Fira+Code:wght@400;500&display=swap">
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root {
+    --bg: #01121c; --panel: rgba(8, 30, 43, 0.86); --line: #02507b; --ink: #f5f6f6;
+    --weak: #a8b4bb; --accent: #8fe3e8; --agent: #c990c0; --user: #56c7e4; --gold: #ffdf81;
+    --ok: #90cb62; --bad: #f96746;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+               font: 14px/1.45 "Nunito Sans", system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           backdrop-filter: none; }
+  #top { top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center;
+         padding: 10px 14px; }
+  #top h1 { font-size: 15px; font-weight: 800; margin: 0 8px 0 0; letter-spacing: .02em; }
+  .group { display: flex; align-items: center; gap: 6px; }
+  .group > span { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--weak); text-transform: uppercase; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { background: transparent; color: var(--weak); border: 0; padding: 5px 10px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: #0a6190; color: var(--ink); }
+  .seg button:disabled { opacity: .35; cursor: default; }
+  select, input[type=range] { accent-color: var(--accent); }
+  select { background: #081e2b; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+  #fp { font-family: "Fira Code", monospace; font-size: 12px; padding: 4px 10px; border-radius: 999px;
+        background: #0c2b20; color: var(--ok); border: 1px solid #296127; }
+  #caption { left: 12px; bottom: 12px; width: min(560px, calc(100vw - 24px)); padding: 14px 16px; }
+  #caption .step { font-size: 11px; font-weight: 800; letter-spacing: .1em; color: var(--accent); text-transform: uppercase; }
+  #caption h2 { margin: 4px 0 6px; font-size: 20px; font-weight: 800; }
+  #caption p { margin: 0 0 6px; color: var(--weak); }
+  #caption .facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #caption .facts span { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink); }
+  #caption code, .mono { font-family: "Fira Code", monospace; font-size: 12px; }
+  #nav { right: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; padding: 8px 10px; }
+  #nav button { background: #0a6190; color: var(--ink); border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+  #nav button.ghost { background: transparent; border: 1px solid var(--line); }
+  #nav .seg button { background: transparent; border-radius: 0; padding: 6px 10px; }
+  #nav .seg button.on { background: #0a6190; }
+  #dots { display: flex; gap: 6px; margin: 0 6px; }
+  #dots i { width: 10px; height: 10px; border-radius: 50%; background: #02507b; cursor: pointer; }
+  #dots i.on { background: var(--accent); }
+  #legend[hidden] { display: none; }
+  #legend { right: 12px; bottom: 68px; padding: 12px 14px; width: 270px; font-size: 12px; }
+  #legend h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .1em; color: var(--weak); text-transform: uppercase; }
+  #legend .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  #legend .sw { width: 34px; height: 0; border-top: 5px solid #30839d; border-radius: 3px; }
+  #legend .sw.thin { border-top: 2px dashed #6f8a96; }
+  #legend .dot { width: 10px; height: 10px; border-radius: 50%; }
+  #asof { right: 12px; top: 74px; padding: 10px 14px; width: 270px; font-size: 12px; }
+  #asof input { width: 100%; }
+  #asof .when { font-family: "Fira Code", monospace; color: var(--ink); }
+  .lbl { font-size: 11px; color: rgba(245, 246, 246, .45); white-space: nowrap; transition: color .3s, opacity .3s;
+         text-shadow: 0 0 4px #01121c, 0 0 2px #01121c; }
+  .lbl.on { color: #f5f6f6; font-weight: 700; }
+  .lbl.sys { font-size: 13px; font-weight: 800; color: #f5f6f6; }
+  .lbl.sys small { display: block; font-weight: 400; font-size: 11px; color: var(--weak); text-align: center; }
+  .lbl.dim { opacity: .25; }
+  .note { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+          background: rgba(1, 18, 28, .85); border: 1px solid var(--bad); color: #ffd7d2; transition: opacity .4s; }
+  .note.good { border-color: var(--ok); color: #e7fcd7; }
+  .layer { font-size: 12px; font-weight: 800; letter-spacing: .14em; color: rgba(143, 227, 232, .55); text-transform: uppercase; white-space: nowrap; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 16px; color: var(--weak); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<div id="loading">Loading the recorded runs…</div>
+
+<div id="top" class="panel">
+  <h1>Seam graph · one request, governed</h1>
+  <div class="group"><span>Principal</span><div class="seg" id="principal">
+    <button data-v="autonomous" class="on">Autonomous agent</button><button data-v="portfolio_manager">For Jordan (PM)</button></div></div>
+  <div class="group"><span>Route</span><div class="seg" id="route">
+    <button data-v="mcp" class="on">MCP</button><button data-v="http">HTTP</button></div></div>
+  <div class="group"><span>Gateway</span><select id="gateway"></select></div>
+  <div class="group"><span>Decision</span><div class="seg" id="engines">
+    <button data-v="both" class="on">Both</button><button data-v="openfga">OpenFGA</button><button data-v="opa">OPA</button></div></div>
+  <div class="group"><span>Token</span><div class="seg" id="token">
+    <button data-v="rfc8693" class="on">RFC 8693</button><button data-v="obo">OBO draft</button></div></div>
+  <div id="fp" title="Plan fingerprint for this combination">plan …</div>
+</div>
+
+<div id="asof" class="panel">
+  <div style="display:flex; justify-content:space-between"><b>Crossings as of</b><span class="when" id="when">now</span></div>
+  <input type="range" id="time" min="0" max="1" value="1" step="1">
+  <div style="color:var(--weak)">Drag back: thin dashed = candidate, thick = certified.</div>
+</div>
+
+<div id="caption" class="panel"><div class="step" id="cap-step"></div><h2 id="cap-title"></h2><div id="cap-body"></div></div>
+
+<div id="nav" class="panel">
+  <button class="ghost" id="prev" title="Previous step (←)">◀</button>
+  <div id="dots"></div>
+  <button class="ghost" id="next" title="Next step (→)">▶</button>
+  <button id="play" title="Play (space)">Play</button>
+  <div class="seg" id="views"><button data-v="overview" class="on">Layers</button><button data-v="graph">Graph</button></div>
+  <button class="ghost" id="orbit" title="Orbit the camera">Orbit</button>
+  <button class="ghost" id="legend-btn" title="Show the legend">Legend</button>
+</div>
+
+<div id="legend" class="panel" hidden>
+  <h3>Reading the graph</h3>
+  <div class="row"><span class="sw"></span>certified crossing</div>
+  <div class="row"><span class="sw thin"></span>candidate, not yet certified</div>
+  <div class="row"><span class="dot" style="background:var(--agent)"></span>the agent’s ceiling</div>
+  <div class="row"><span class="dot" style="background:var(--user)"></span>Jordan’s grant</div>
+  <div class="row"><span class="dot" style="background:var(--gold)"></span>in scope: every principal reaches it</div>
+  <div class="row"><span class="dot" style="background:#ffc354"></span>source chosen for a concept</div>
+  <div class="row"><span class="dot" style="background:var(--ok)"></span>permitted by the decision engines</div>
+  <div class="row"><span class="dot" style="background:var(--bad)"></span>removed, with its reason</div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

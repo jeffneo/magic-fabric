@@ -354,3 +354,35 @@ Current result: 66 runs; one distinct plan for the autonomous agent (four public
 - Agent Router carries MCP only. It forwards the caller's token but does not call AuthZEN per tool call, so A2A goes direct when it is chosen. AuthZEN still decides every concept inside the planner.
 - The receiving agent in an A2A delegation reaches its own planner directly, not through the gateway the caller chose.
 - Semantic exchange re-imports through the Ossie connector's pure path and does not write to the graph.
+
+### The 3D visual
+
+```bash
+uv run demo visual              # record fresh runs (about 30 s), then serve http://127.0.0.1:8770
+uv run demo visual --no-export  # serve the last recorded runs (offline-safe for a meeting)
+```
+
+A browser page (Three.js, `src/demo/visual/`) that animates the canonical request across three stacked layers: the home systems, the seam graph and the runtime. Nothing on it is invented. `src/demo/visual.py` records real runs for both principals (telemetry and lineage on), takes each plan's scope paths, bindings, decisions and evidence, pulls every node and crossing they touch from Neo4j (with every version of each crossing), runs a slice of the option matrix for plan fingerprints, and writes `data/visual/runs.json`.
+
+How to read it:
+- **Thickness is certification:** thick and solid is certified; thin and dashed is a candidate.
+- **Color is the principal and the decision:** the agent's ceiling is purple, Jordan's grant blue, in-scope gold, chosen sources amber, permits green, removals red with their reason.
+- **Glow means "in this plan".**
+
+The eight steps:
+1. The home systems mirror identities into the graph.
+2. The request arrives, through the gateway if one is chosen.
+3. Scope is the intersection; the three removed mandates turn red when acting for Jordan.
+4. Concepts resolve to certified sources down to their jurisdiction.
+5. AuthZEN asks OpenFGA and OPA.
+6. The plan is recorded.
+7. Tools reach the estate around the graph, never through it.
+8. The episode and lineage appear.
+
+Controls:
+- **The option selectors** show the plan fingerprint for that combination, identical across all of them for a principal.
+- **The as-of slider** steps through the moments crossings changed state, so you can watch bindings move from candidate to certified.
+- **Views:** Layers and Graph switch the camera; Orbit spins it.
+- **Keyboard:** ← and → step through, and space plays.
+
+The page loads Three.js 0.160.0 from jsDelivr, so the first load needs a network connection.

@@ -6,6 +6,7 @@ standard or implementation carries each hop.
   uv run demo --gateway agentgateway --a2a delegate --lineage --skills --exchange
   uv run demo menu                             interactive menu
   uv run demo matrix [--full] [--json]         the modularity proof
+  uv run demo visual [--no-export] [--port N]  the 3D visual, from freshly recorded runs
 
 Gateways run on demand:  docker compose --profile agentgateway --profile agent-router up -d
 """
@@ -119,17 +120,33 @@ def main(argv: list[str] | None = None) -> None:
     logging.getLogger("mcp.client.streamable_http").setLevel(logging.ERROR)
     ap = argparse.ArgumentParser(prog="demo", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "menu", "matrix"])
+    ap.add_argument(
+        "command", nargs="?", default="run", choices=["run", "menu", "matrix", "visual"]
+    )
     _add_option_flags(ap)
     ap.add_argument("--json", action="store_true", help="print the run as JSON")
     ap.add_argument("--no-query", action="store_true", help="omit the Neo4j Browser query")
     ap.add_argument("--full", action="store_true", help="matrix: the full cartesian product")
     ap.add_argument("--workers", type=int, default=4, help="matrix: parallel runs")
+    ap.add_argument(
+        "--no-export",
+        action="store_true",
+        help="visual: serve the last recorded runs instead of recording new ones",
+    )
+    ap.add_argument("--port", type=int, default=8770, help="visual: local port")
+    ap.add_argument("--no-open", action="store_true", help="visual: don't open a browser")
     args = ap.parse_args(argv)
     if args.command == "menu":
         sys.exit(menu())
     if args.command == "matrix":
         sys.exit(matrix(args.full, args.json, args.workers))
+    if args.command == "visual":
+        from . import visual
+
+        if not args.no_export:
+            visual.export(progress=lambda m: print(m, file=sys.stderr))
+        visual.serve(args.port, open_browser=not args.no_open)
+        return
     sys.exit(run_once(options_from(args), args.json, not args.no_query))
 
 
